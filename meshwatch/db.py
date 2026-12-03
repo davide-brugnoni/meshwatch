@@ -315,8 +315,16 @@ class DB:
     def last_position(self, tid):
         return self._one("SELECT * FROM positions WHERE tracker_id=? ORDER BY ts DESC LIMIT 1", (tid,))
 
-    def positions_since(self, tid, ts):
-        return self._all("SELECT * FROM positions WHERE tracker_id=? AND ts>=? ORDER BY ts", (tid, ts))
+    def positions_since(self, tid, ts, until=None):
+        if until is None:
+            return self._all("SELECT * FROM positions WHERE tracker_id=? AND ts>=? ORDER BY ts", (tid, ts))
+        return self._all("SELECT * FROM positions WHERE tracker_id=? AND ts>=? AND ts<=? ORDER BY ts", (tid, ts, until))
+
+    def poll_routes(self, tid, since, until=None):
+        """Salti e percorso delle risposte riuscite nel periodo: {ts: (hops, path)}, per i punti della traccia."""
+        rows = self._all("SELECT ts, hops, path FROM tracker_polls WHERE tracker_id=? AND ok=1 AND hops IS NOT NULL "
+                         "AND ts>=? AND ts<=?", (tid, since - 2, (until or 2**62) + 2))
+        return {r["ts"]: (r["hops"], r["path"]) for r in rows}
 
     def last_tracker_ok(self, tid):
         r = self._one("SELECT ts FROM tracker_polls WHERE tracker_id=? AND ok=1 ORDER BY ts DESC LIMIT 1", (tid,))

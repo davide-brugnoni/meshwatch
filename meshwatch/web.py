@@ -305,14 +305,19 @@ def create_app(core, auth, web_cfg, updater=None, tiles=None):
 
     # ---------- stato
     @app.get("/api/state")
-    async def state(hours: int = 24, u=Depends(current_user)):
+    async def state(hours: int = 24, until: int | None = None, u=Depends(current_user)):
+        # until: fine di un intervallo personalizzato (al massimo 31 giorni, mai nel futuro)
+        if until is not None:
+            until = min(until, int(time.time()))
         # le query girano in un thread: intanto il server continua a servire tessere e script
-        s = await asyncio.to_thread(core.state, max(1, min(hours, 24 * 30)),
-                                    core.mesh.contacts(), core.gateway_node())
+        s = await asyncio.to_thread(core.state, max(1, min(hours, 24 * 31)),
+                                    core.mesh.contacts(), core.gateway_node(), until)
         if u["role"] == "guest":
             s["contacts"] = []   # l'ospite vede la mappa, non la rubrica della radio
             for t in s["trackers"]:
                 t["route"] = None   # né i ripetitori attraversati
+                for p in t["track"]:
+                    p.pop("via", None)
         else:
             s["unread"] = await asyncio.to_thread(db.unread_count)
         return s

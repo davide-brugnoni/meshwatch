@@ -297,6 +297,18 @@ class NetStats:
             "packets_24h": sum(rx.values()) if any_rx else None,
             "since": int(self.db.get("nodes_since") or 0) or None,
             "gone_h": st["gone_h"],
+            # stessi valori nel periodo precedente (24-48 ore fa, 7-14 giorni fa): per le tendenze
+            "prev": {
+                "active_24h": one("SELECT COUNT(DISTINCT key) AS n FROM node_adverts WHERE ts >= ? AND ts < ?",
+                                  now - 2 * DAY, now - DAY),
+                "nodes": one("SELECT COUNT(*) AS n FROM nodes WHERE first_seen < ?", now - 7 * DAY),
+                "new_7d": one("SELECT COUNT(*) AS n FROM nodes WHERE first_seen >= ? AND first_seen < ? AND seeded=0",
+                              now - 14 * DAY, now - 7 * DAY),
+                "adverts_24h": one("SELECT COUNT(*) AS n FROM node_adverts WHERE ts >= ? AND ts < ?",
+                                   now - 2 * DAY, now - DAY),
+                "packets_24h": (sum(n for (h, _), n in self._rx_rows(now - 2 * DAY).items() if h < now - DAY)
+                                if any_rx else None),
+            },
         }
 
     def nodes(self, now):
@@ -371,6 +383,10 @@ class NetStats:
             def pct(since):
                 sel = [r["ok"] for r in rows if r["ts"] >= since]
                 return round(sum(sel) / len(sel) * 100, 1) if sel else None
+
+            def pct_between(a, b):
+                sel = [r["ok"] for r in rows if a <= r["ts"] < b]
+                return round(sum(sel) / len(sel) * 100, 1) if sel else None
             days = {d: [0, 0] for d in today}
             hours = {start48 + i * 3600: [0, 0] for i in range(48)}
             for r in rows:
@@ -388,6 +404,7 @@ class NetStats:
                 fails = [r["ts"] for r in rows if not r["ok"] and (last_ok is None or r["ts"] > last_ok)]
                 offline_since = fails[0] if fails else None
             out.append({"name": rep["name"], "pct_24h": pct(now - DAY), "pct_7d": pct(now - 7 * DAY),
+                        "pct_prev_7d": pct_between(now - 14 * DAY, now - 7 * DAY),
                         "pct_30d": pct(now - 30 * DAY), "polls_30d": len(rows), "last_ok": last_ok,
                         "online": bool(rows and rows[-1]["ok"]), "offline_since": offline_since,
                         "days": [{"day": d, "ok": v[0], "total": v[1]} for d, v in days.items()],

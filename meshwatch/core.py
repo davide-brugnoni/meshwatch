@@ -1022,8 +1022,10 @@ class Core:
             await asyncio.sleep(3600)
 
     # ---------- dati per interfacce
-    def tracker_state(self, t, since, contacts=None, gateway=None):
+    def tracker_state(self, t, since, contacts=None, gateway=None, until=None):
         sensors, history = self.sensors_state(t["id"], since)
+        if until is not None:
+            history = {k: [p for p in v if p[0] <= until] for k, v in history.items()}
         return {
             "route": self.route(t["id"], contacts, gateway),
             "sensors": sensors,
@@ -1034,28 +1036,55 @@ class Core:
             "current_interval_min": self.interval_min(t),
             "last_ok": self.db.last_tracker_ok(t["id"]),
             "last_position": self.db.last_position(t["id"]),
-            "track": self.db.positions_since(t["id"], since),
+            "track": self.track_points(t["id"], since, contacts, until),
         }
 
-    def state(self, hours=24, contacts=None, gateway=None):
+    def track_points(self, tid, since, contacts=None, until=None):
+        """Posizioni del periodo con salti e ripetitori della risposta che le ha portate
+        (la posizione si salva nello stesso secondo della richiesta: si accoppiano entro 2 s)."""
+        pts = self.db.positions_since(tid, since, until)
+        routes = self.db.poll_routes(tid, since, until)
+        names = {}
+        for p in pts:
+            if p.get("src") == "advert":
+                continue
+            hit = next((routes[k] for k in (p["ts"], p["ts"] - 1, p["ts"] + 1, p["ts"] - 2, p["ts"] + 2) if k in routes), None)
+            if not hit:
+                continue
+            hops, path = hit
+            p["hops"] = hops
+            if hops is not None and hops > 0 and path:
+                if path not in names:
+                    names[path] = [n["name"] or n["hash"] for n in self.resolve_path(path.split(","), contacts)]
+                p["via"] = names[path]
+        return pts
+
+    def state(self, hours=24, contacts=None, gateway=None, until=None):
         """Tutto quello che serve alla pagina. Dalla pagina gira in un thread (solo database):
-        contatti e gateway, che vivono nella radio, vanno letti prima e passati qui."""
-        since = int(time.time()) - hours * 3600
+        contatti e gateway, che vivono nella radio, vanno letti prima e passati qui.
+        until: fine del periodo (intervallo personalizzato); il periodo va da until - hours a until."""
+        end = int(until) if until else int(time.time())
+        since = end - hours * 3600
+        until = int(until) if until else None
         contacts = self.mesh.contacts() if contacts is None else contacts
         gateway = gateway or self.gateway_node()
         reps = []
         for r in self.db.repeaters():
             last, good = self.db.repeater_latest(r["name"])
+            hist = self.db.repeater_history(r["name"], since)
+            if until is not None:
+                hist = [h for h in hist if h["ts"] <= until]
             reps.append({
                 "name": r["name"],
                 "last_poll": last["ts"] if last else None,
                 "last_ok": last["ok"] if last else None,
                 "status": good,
-                "history": self.db.repeater_history(r["name"], since),
+                "history": hist,
             })
         return {
             "radio_connected": self.mesh.connected,
-            "trackers": [self.tracker_state(t, since, contacts, gateway) for t in self.db.trackers()],
+            "trackers": [self.tracker_state(t, since, contacts, gateway, until) for t in self.db.trackers()],
             "repeaters": reps,
+            "range": {"since": since, "until": until},
             "contacts": contacts,
         }

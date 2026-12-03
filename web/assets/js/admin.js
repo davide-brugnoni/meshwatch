@@ -1,10 +1,16 @@
 // MeshWatch — gestione: dispositivi, ripetitori, utenti, gateway, sistema, aggiornamenti, backup, rubrica, Telegram
+import { $, el, me, adm, setAdm, hooks, api, post, put, del, action, ask, toast, clearToasts, setBusy, showLogin, emptyState,
+  fmtAgo, fmtTs, fmtUp, dot, swatch } from './core.js';
+import { hopsText, loadNetwork, useTileCache } from './map.js';
+import { cell, metricChart, metricTabs, packetCells } from './nodes.js';
+import { writeTo } from './chat.js';
 // ---------- sezioni della gestione (una alla volta; l'ultima scelta resta nel browser)
-function setAdmSec(s) {
+export function setAdmSec(s) {
   if (!document.querySelector(`.adm-sec[data-sec="${s}"]`)) s = 'dispositivi';
   document.querySelectorAll('.adm-sec').forEach(x => x.classList.toggle('on', x.dataset.sec === s));
   document.querySelectorAll('#adm-nav button').forEach(b => {
     b.classList.toggle('on', b.dataset.sec === s);
+    b.setAttribute('aria-selected', String(b.dataset.sec === s));
     if (b.dataset.sec === s && b.scrollIntoView) b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   });
   try { localStorage.setItem('admSec', s); } catch (e) { }
@@ -37,16 +43,16 @@ function openForm(form, onSubmit) {
   form.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
-async function loadAdmin() {
-  try { adm = await api('/api/admin'); } catch (e) { return; }
+export async function loadAdmin() {
+  try { setAdm(await api('/api/admin')); } catch (e) { return; }
   // dispositivi
   const tl = $('adm-trackers'); tl.replaceChildren();
-  if (!adm.trackers.length) tl.append(el('p', { className: 'muted', textContent: 'Nessun dispositivo.' }));
+  if (!adm.trackers.length) tl.append(emptyState('Nessun dispositivo. Aggiungi quello da seguire: serve il suo nome nella rubrica del gateway.', 'Aggiungi un dispositivo', () => trackerForm(null)));
   adm.trackers.forEach(t => {
     const edit = el('button', { className: 'small', textContent: 'Modifica' }); edit.onclick = () => trackerForm(t);
     const rules = el('button', { className: 'small', textContent: 'Soglie' }); rules.onclick = () => rulesForm(t);
     const rm = el('button', { className: 'small danger', textContent: 'Elimina' });
-    rm.onclick = () => { if (confirm(`Eliminare ${t.label}? Verrà cancellato anche lo storico delle posizioni.`)) action(rm, () => del(`/api/trackers/${t.id}`), 'Dispositivo eliminato'); };
+    rm.onclick = async () => { if (await ask({ title: 'Eliminare il dispositivo?', text: 'Viene cancellato anche tutto lo storico delle posizioni e dei sensori.', target: t.label, ok: 'Elimina', danger: true })) action(rm, () => del(`/api/trackers/${t.id}`), 'Dispositivo eliminato'); };
     tl.append(el('div', { className: 'item' },
       el('span', { className: 'name' }, swatch(t.color), t.label),
       el('span', { className: 'info', textContent: `contatto ${t.contact} · ogni ${t.interval_min} min${t.moving_interval_min ? ` (${t.moving_interval_min} in movimento)` : ''} · ${t.active_hours || 'sempre'} · avviso dopo ${t.offline_alert_min} min · batteria < ${t.low_battery_v} V${t.paused ? ' · IN PAUSA' : ''}` }),
@@ -54,11 +60,11 @@ async function loadAdmin() {
   });
   // ripetitori
   const rl = $('adm-reps'); rl.replaceChildren();
-  if (!adm.repeaters.length) rl.append(el('p', { className: 'muted', textContent: 'Nessun ripetitore.' }));
+  if (!adm.repeaters.length) rl.append(emptyState('Nessun ripetitore monitorato. Con la password admin del ripetitore MeshWatch ne legge batteria, segnale e traffico.', 'Aggiungi un ripetitore', () => repForm(null)));
   adm.repeaters.forEach(r => {
     const edit = el('button', { className: 'small', textContent: 'Cambia password' }); edit.onclick = () => repForm(r);
     const rm = el('button', { className: 'small danger', textContent: 'Rimuovi' });
-    rm.onclick = () => { if (confirm(`Rimuovere ${r.name} dal monitoraggio?`)) action(rm, () => del('/api/repeaters/' + encodeURIComponent(r.name)), 'Ripetitore rimosso'); };
+    rm.onclick = async () => { if (await ask({ title: 'Rimuovere il ripetitore dal monitoraggio?', text: 'Il ripetitore continua a funzionare: MeshWatch smette solo di interrogarlo.', target: r.name, ok: 'Rimuovi', danger: true })) action(rm, () => del('/api/repeaters/' + encodeURIComponent(r.name)), 'Ripetitore rimosso'); };
     rl.append(el('div', { className: 'item' }, el('span', { className: 'name' }, r.name),
       el('span', { className: 'info', textContent: r.has_password ? 'password impostata' : 'senza password' }), el('span', { className: 'acts' }, edit, rm)));
   });
@@ -69,7 +75,7 @@ async function loadAdmin() {
     const role = el('button', { className: 'small', textContent: u.role === 'admin' ? 'Rendi viewer' : 'Rendi admin' });
     role.onclick = () => action(role, () => put('/api/users/' + encodeURIComponent(u.username), { role: u.role === 'admin' ? 'viewer' : 'admin' }), 'Ruolo cambiato');
     const rm = el('button', { className: 'small danger', textContent: 'Elimina' });
-    rm.onclick = () => { if (confirm(`Eliminare l'utente ${u.username}?`)) action(rm, () => del('/api/users/' + encodeURIComponent(u.username)), 'Utente eliminato').then(() => { if (u.username === adm.me) location.reload(); }); };
+    rm.onclick = async () => { if (await ask({ title: 'Eliminare l\'utente?', text: u.username === adm.me ? 'È il tuo utente: verrai disconnesso.' : 'Non potrà più accedere.', target: u.username, ok: 'Elimina', danger: true })) action(rm, () => del('/api/users/' + encodeURIComponent(u.username)), 'Utente eliminato').then(() => { if (u.username === adm.me) location.reload(); }); };
     ul.append(el('div', { className: 'item' }, el('span', { className: 'name', textContent: u.username + (u.username === adm.me ? ' (tu)' : '') }),
       el('span', { className: 'info', textContent: u.role }), el('span', { className: 'acts' }, pw, role, rm)));
   });
@@ -169,7 +175,7 @@ function userForm(u) {
 
 // ---------- gateway
 let gw = null;
-async function loadGateway() {
+export async function loadGateway() {
   const box = $('gw-info'), f = $('form-gw');
   try { gw = await api('/api/gateway'); }
   catch (e) { if (e.message !== 'login') box.replaceChildren(el('p', { className: 'muted', textContent: 'Gateway non disponibile: ' + e.message })); f.hidden = true; $('gw-chart').replaceChildren(); return; }
@@ -194,7 +200,7 @@ async function loadGateway() {
 }
 // ---------- firmware MeshCore
 let fw = null;
-async function loadFirmware(path = '/api/firmware', opts) {
+export async function loadFirmware(path = '/api/firmware', opts) {
   const box = $('fw-info');
   try { fw = await api(path, opts); }
   catch (e) {
@@ -239,15 +245,15 @@ $('form-fw').onsubmit = async e => {
   if (!fw || !fw.latest) return;
   const board = e.target.board.value;
   if (!board) { toast('Scegli la scheda del gateway', true); return; }
-  if (!confirm(`Scrivere il firmware ${fw.latest.version} per ${board} nella radio del gateway?\n` +
-    'Per qualche minuto niente radio (posizioni, ripetitori, chat). Non scollegare il cavo USB.\n' +
-    'Se la scheda scelta non è quella giusta la radio può non avviarsi.')) return;
-  await action($('fw-go'), () => post('/api/firmware/update', { board, confirm: true }), 'Aggiornamento del firmware avviato');
+  if (!await ask({ title: 'Aggiornare il firmware del gateway?', target: `${fw.latest.version} · ${board}`,
+    text: 'Per qualche minuto niente radio (posizioni, ripetitori, chat). Non scollegare il cavo USB. Se la scheda scelta non è quella giusta la radio può non avviarsi.',
+    ok: 'Scrivi il firmware', danger: true })) return;
+  await action($('fw-go'), () => post('/api/firmware/update', { board, confirm: true }), 'Aggiornamento del firmware avviato', { busyText: 'Avvio…' });
   loadFirmware();
 };
 
 // controllo automatico del firmware: giorno e ora per gateway e ripetitori
-async function loadFirmwareSchedule(r) {
+export async function loadFirmwareSchedule(r) {
   if (!r) { try { r = await api('/api/firmware/schedule'); } catch (e) { return; } }
   document.querySelectorAll('form.fw-sched').forEach(f => {
     const s = r[f.dataset.kind];
@@ -285,7 +291,8 @@ $('form-gw').onsubmit = async e => {
   if (f.lat.value !== '' && f.lon.value !== '') { body.lat = +f.lat.value; body.lon = +f.lon.value; }
   const radioChanged = gw && (body.radio_freq !== gw.radio_freq || body.radio_bw !== gw.radio_bw || body.radio_sf !== gw.radio_sf || body.radio_cr !== gw.radio_cr);
   if (radioChanged) {
-    if (!confirm(`Cambiare i parametri radio del gateway in ${body.radio_freq} MHz, BW ${body.radio_bw}, SF${body.radio_sf}, CR${body.radio_cr}?\nSe non coincidono con la rete, il gateway non sentirà più i nodi.`)) return;
+    if (!await ask({ title: 'Cambiare i parametri radio del gateway?', target: `${body.radio_freq} MHz · BW ${body.radio_bw} · SF${body.radio_sf} · CR${body.radio_cr}`,
+      text: 'Se non coincidono con quelli della rete, il gateway non sentirà più i nodi.', ok: 'Cambia parametri', danger: true })) return;
     body.confirm_radio = true;
   }
   const r = await action(f.querySelector('.primary'), () => post('/api/gateway', body),
@@ -294,11 +301,17 @@ $('form-gw').onsubmit = async e => {
 };
 $('gw-reload').onclick = () => loadGateway();
 $('gw-advert').onclick = e => action(e.target, () => post('/api/advert'), 'Advert inviato');
-$('gw-reboot').onclick = e => { if (confirm('Riavviare la radio gateway? Torna disponibile in circa 30 secondi.')) action(e.target, () => post('/api/gateway/reboot'), 'Gateway in riavvio').then(() => setTimeout(loadGateway, 30000)); };
+$('gw-reboot').onclick = gwReboot;
 
+
+async function gwReboot(e) {
+  const b = e.currentTarget;
+  if (await ask({ title: 'Riavviare la radio gateway?', text: 'Torna disponibile in circa 30 secondi. Intanto niente posizioni, ripetitori e chat.', ok: 'Riavvia', danger: true }))
+    action(b, () => post('/api/gateway/reboot'), 'Gateway in riavvio').then(() => setTimeout(loadGateway, 30000));
+}
 
 // ---------- sistema
-async function loadSystem() {
+export async function loadSystem() {
   let si;
   try { si = await api('/api/system'); } catch (e) { return; }
   const v = (x, suf = '') => x == null ? '—' : x + suf;
@@ -317,9 +330,9 @@ async function loadSystem() {
     : 'Riavvio e spegnimento non sono ancora abilitati: serve un comando una tantum via SSH (vedi istruzioni).';
 }
 $('sys-reload').onclick = () => { loadSystem(); loadGateway(); };
-$('sys-reboot').onclick = e => { if (confirm('Riavviare il Raspberry? La pagina torna disponibile in circa un minuto.')) action(e.target, () => post('/api/system/reboot'), 'Riavvio in corso…'); };
-$('sys-poweroff').onclick = e => { if (confirm('Spegnere il Raspberry?\nPer riaccenderlo dovrai staccare e riattaccare l\'alimentazione.')) action(e.target, () => post('/api/system/poweroff'), 'Spegnimento in corso…'); };
-$('sys-gw-reboot').onclick = e => { if (confirm('Riavviare la radio gateway? Torna disponibile in circa 30 secondi.')) action(e.target, () => post('/api/gateway/reboot'), 'Gateway in riavvio').then(() => setTimeout(loadGateway, 30000)); };
+$('sys-reboot').onclick = async e => { const b = e.currentTarget; if (await ask({ title: 'Riavviare il Raspberry?', text: 'La pagina e il bot tornano disponibili in circa un minuto.', ok: 'Riavvia', danger: true })) action(b, () => post('/api/system/reboot'), 'Riavvio in corso…'); };
+$('sys-poweroff').onclick = async e => { const b = e.currentTarget; if (await ask({ title: 'Spegnere il Raspberry?', text: 'Per riaccenderlo dovrai staccare e riattaccare l\'alimentazione: da remoto non si può.', ok: 'Spegni', danger: true })) action(b, () => post('/api/system/poweroff'), 'Spegnimento in corso…'); };
+$('sys-gw-reboot').onclick = gwReboot;
 
 // ---------- aggiornamento programma
 let updPoll = null;
@@ -353,7 +366,7 @@ function renderUpdate(u) {
   if (job.state === 'restarting') waitRestart();
   else if (busy) updPoll = setTimeout(loadUpdate, 2000);
 }
-async function loadUpdate() {
+export async function loadUpdate() {
   try { renderUpdate(await api('/api/update')); } catch (e) { if (e.message !== 'login') $('upd-info').replaceChildren(el('p', { className: 'muted', textContent: 'Non disponibile: ' + e.message })); }
 }
 async function waitRestart() {
@@ -368,19 +381,20 @@ async function waitRestart() {
   log.textContent = 'Il servizio non risponde ancora: ricarica la pagina tra qualche minuto.';
 }
 $('upd-check').onclick = async e => {
-  const b = e.target; b.disabled = true;
+  const b = e.currentTarget; setBusy(b, true);
   try { renderUpdate(await post('/api/update/check')); } catch (err) { if (err.message !== 'login') toast('Errore: ' + err.message, true); }
-  b.disabled = false;
+  setBusy(b, false);
 };
 $('upd-apply').onclick = async e => {
-  if (!confirm('Aggiornare MeshWatch all\'ultima versione?\nIl servizio si riavvia: per circa un minuto la pagina e il bot non rispondono.')) return;
-  const b = e.target; b.disabled = true;
+  const b = e.currentTarget;
+  if (!await ask({ title: 'Aggiornare MeshWatch?', text: 'Il servizio si riavvia: per circa un minuto la pagina e il bot non rispondono.', ok: 'Aggiorna' })) return;
+  b.disabled = true;
   try { await post('/api/update/apply'); toast('Aggiornamento avviato'); } catch (err) { if (err.message !== 'login') toast('Errore: ' + err.message, true); }
   loadUpdate();
 };
 
 // pallino su "Gestione" quando c'è una nuova versione (controllo automatico ogni 12 ore)
-async function updateBadge() {
+export async function updateBadge() {
   let u; try { u = await api('/api/update'); } catch (e) { return; }
   document.querySelectorAll('.badge').forEach(b => b.remove());
   if (!u.available || !u.latest) return;
@@ -391,7 +405,7 @@ async function updateBadge() {
 
 // ---------- manutenzione e backup
 const fmtSize = b => b == null ? '—' : b > 1073741824 ? (b / 1073741824).toFixed(1) + ' GB' : b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.round(b / 1024) + ' kB';
-async function loadMaintenance() {
+export async function loadMaintenance() {
   let m; try { m = await api('/api/maintenance'); } catch (e) { return; }
   $('mnt-info').replaceChildren(
     cell('Database', fmtSize(m.db_size)), cell('Posizioni salvate', String(m.positions)),
@@ -427,9 +441,10 @@ $('form-bkpw').onsubmit = e => {
     return put('/api/maintenance', { backup_password: f.pw.value });
   }, 'Backup protetti da password: annotala in un posto sicuro').then(loadMaintenance);
 };
-$('bkpw-remove').onclick = e => {
-  if (!confirm('Togliere la password? I prossimi backup saranno zip normali, leggibili da chiunque li abbia.')) return;
-  action(e.target, () => put('/api/maintenance', { backup_password: '' }), 'Password del backup tolta').then(loadMaintenance);
+$('bkpw-remove').onclick = async e => {
+  const b = e.currentTarget;
+  if (!await ask({ title: 'Togliere la password dei backup?', text: 'I prossimi backup saranno zip normali, leggibili da chiunque li abbia.', ok: 'Togli la password', danger: true })) return;
+  action(b, () => put('/api/maintenance', { backup_password: '' }), 'Password del backup tolta').then(loadMaintenance);
 };
 $('form-mnt').onsubmit = e => {
   e.preventDefault(); const f = e.target;
@@ -445,7 +460,7 @@ $('form-tgb').onsubmit = e => {
 // ---------- ripristino di un backup
 let rst = null;
 const fmtWhen = ts => ts ? new Date(ts * 1000).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
-async function loadRestore() {
+export async function loadRestore() {
   let s; try { s = await api('/api/restore'); } catch (e) { return; }
   $('rst-undo-row').hidden = !s.prev;
   if (s.prev) $('rst-undo-note').textContent = `rimette lo stato del ${fmtWhen(s.prev.ts)} (${[s.prev.data && 'dati', s.prev.settings && 'impostazioni della pagina', s.prev.config && 'file di configurazione'].filter(Boolean).join(', ')})`;
@@ -464,7 +479,7 @@ $('form-rst').onsubmit = async e => {
   e.preventDefault();
   const f = e.target, file = f.file.files[0], btn = f.querySelector('.primary');
   if (!file) return;
-  btn.disabled = true; btn.textContent = 'Controllo in corso…';
+  setBusy(btn, true, 'Controllo in corso…');
   try {
     const r = await fetch('/api/restore/check', { method: 'POST', credentials: 'same-origin', body: file,
       headers: { 'Content-Type': 'application/zip', 'X-Backup-Password': b64(f.pw.value) } });
@@ -475,10 +490,10 @@ $('form-rst').onsubmit = async e => {
       if (d.code === 'password') f.pw.focus();
       throw new Error(typeof d.message === 'string' ? d.message : r.status === 413 ? 'file troppo grande' : r.statusText);
     }
-    $('toast').style.display = 'none';   // un errore di prima (es. password mancante) non resta a schermo
+    clearToasts();   // un errore di prima (es. password mancante) non resta a schermo
     showRestore(j, file.name);
   } catch (err) { toast('Errore: ' + err.message, true); }
-  finally { btn.disabled = false; btn.textContent = 'Controlla il backup'; }
+  finally { setBusy(btn, false); }
 };
 function showRestore(c, name) {
   rst = { ...(rst || {}), check: c };
@@ -527,21 +542,23 @@ $('form-rst-apply').onsubmit = async e => {
   if (!c) return;
   const what = [f.data.checked && 'i dati', f.settings.checked && 'le impostazioni della pagina', f.config.checked && 'il file di configurazione'].filter(Boolean);
   if (!what.length) { toast('Scegli cosa ripristinare', true); return; }
-  if (!confirm(`Ripristinare ${what.join(' e ')} dal backup${c.backup_ts ? ' del ' + fmtWhen(c.backup_ts) : ''}?\n\n`
-    + 'Lo stato attuale viene salvato (si può annullare). Il servizio si riavvia: per circa un minuto pagina e bot non rispondono.'
-    + (f.data.checked || f.settings.checked ? '\nDopo il riavvio si entra con utenti e password del backup.' : ''))) return;
-  const btn = $('rst-apply'); btn.disabled = true;
+  if (!await ask({ title: `Ripristinare ${what.join(' e ')}?`, target: c.backup_ts ? 'backup del ' + fmtWhen(c.backup_ts) : 'backup di MeshWatch',
+    text: 'Lo stato attuale viene salvato (si può annullare). Il servizio si riavvia: per circa un minuto pagina e bot non rispondono.'
+      + (f.data.checked || f.settings.checked ? ' Dopo il riavvio si entra con utenti e password del backup.' : ''),
+    ok: 'Ripristina', danger: true })) return;
+  const btn = $('rst-apply'); setBusy(btn, true);
   try {
     await post('/api/restore/apply', { token: c.token, data: f.data.checked, config: f.config.checked, settings: f.settings.checked });
     $('rst-result').hidden = true;
     waitBack($('rst-log'), 'Ripristino in corso: il servizio si riavvia, la pagina si ricarica da sola…');
-  } catch (err) { if (err.message !== 'login') toast('Errore: ' + err.message, true); btn.disabled = false; }
+  } catch (err) { if (err.message !== 'login') toast('Errore: ' + err.message, true); setBusy(btn, false); }
 };
 $('rst-undo').onclick = async e => {
-  if (!confirm('Annullare l\'ultimo ripristino e rimettere lo stato precedente?\nIl servizio si riavvia (circa un minuto).')) return;
-  e.target.disabled = true;
+  const b = e.currentTarget;
+  if (!await ask({ title: 'Annullare l\'ultimo ripristino?', text: 'Torna lo stato di prima del ripristino. Il servizio si riavvia (circa un minuto).', ok: 'Annulla il ripristino', cancel: 'Lascia così', danger: true })) return;
+  setBusy(b, true);
   try { await post('/api/restore/undo'); waitBack($('rst-log'), 'Rimetto lo stato precedente: il servizio si riavvia…'); }
-  catch (err) { if (err.message !== 'login') toast('Errore: ' + err.message, true); e.target.disabled = false; }
+  catch (err) { if (err.message !== 'login') toast('Errore: ' + err.message, true); setBusy(b, false); }
 };
 async function waitBack(box, msg) {
   box.hidden = false; box.textContent = msg;
@@ -555,7 +572,7 @@ async function waitBack(box, msg) {
 }
 
 // ---------- riepilogo giornaliero su Telegram
-async function loadReport() {
+export async function loadReport() {
   let r; try { r = await api('/api/telegram/report'); } catch (e) { return; }
   const f = $('form-report');
   f.enabled.checked = r.enabled; f.time.value = r.time;
@@ -570,15 +587,16 @@ $('form-report').onsubmit = e => {
     r => r.enabled ? `Riepilogo ogni giorno alle ${r.time}` : 'Riepilogo automatico spento').then(loadReport);
 };
 $('rep-send').onclick = e => action(e.target, () => post('/api/telegram/report/send'), 'Riepilogo inviato su Telegram');
-$('mnt-purge').onclick = e => {
-  if (!confirm(`Cancellare adesso i dati più vecchi di ${$('form-mnt').retention_days.value} giorni?`)) return;
-  action(e.target, () => post('/api/maintenance/purge'), r => r.deleted ? `Eliminate ${r.deleted} righe` : 'Niente da cancellare').then(loadMaintenance);
+$('mnt-purge').onclick = async e => {
+  const b = e.currentTarget;
+  if (!await ask({ title: 'Cancellare i dati vecchi?', target: `più vecchi di ${$('form-mnt').retention_days.value} giorni`, text: 'Posizioni, statistiche e messaggi oltre quel limite vengono eliminati. Non si può annullare (salvo da un backup).', ok: 'Cancella', danger: true })) return;
+  action(b, () => post('/api/maintenance/purge'), r => r.deleted ? `Eliminate ${r.deleted} righe` : 'Niente da cancellare').then(loadMaintenance);
 };
 $('mnt-telegram').onclick = e => action(e.target, () => post('/api/backup/telegram?kind=' + $('form-tgb').backup_kind.value), 'Backup inviato').then(loadMaintenance);
 ['mnt-download', 'bk-cfg', 'bk-data'].forEach(id => { $(id).onclick = () => setTimeout(loadAdmin, 1500); });   // il registro mostra il download
 
 // ---------- avvisi batteria bassa
-async function loadBatteryAlerts() {
+export async function loadBatteryAlerts() {
   let b; try { b = await api('/api/alerts/battery'); } catch (e) { return; }
   const f = $('form-batt');
   const v = String(b.batt_repeat_h);
@@ -598,7 +616,7 @@ $('form-batt').onsubmit = e => {
 };
 
 // ---------- cache delle mappe
-async function loadTileCache() {
+export async function loadTileCache() {
   let c; try { c = await api('/api/tilecache'); } catch (e) { return; }
   const asked = c.hits + c.misses;
   $('tc-info').replaceChildren(
@@ -616,9 +634,10 @@ $('form-tc').onsubmit = e => {
   action(f.querySelector('.primary'), () => put('/api/tilecache', { enabled: f.enabled.checked, max_mb: +f.max_mb.value }), 'Impostazioni salvate')
     .then(loadTileCache);
 };
-$('tc-clear').onclick = e => {
-  if (!confirm('Cancellare tutte le tessere salvate sul Raspberry?\nLa mappa le riscaricherà man mano.')) return;
-  action(e.target, () => post('/api/tilecache/clear'), r => `Cancellate ${r.deleted} tessere`).then(loadTileCache);
+$('tc-clear').onclick = async e => {
+  const b = e.currentTarget;
+  if (!await ask({ title: 'Svuotare la cache delle mappe?', text: 'La mappa riscaricherà le tessere man mano (serve Internet).', ok: 'Svuota', danger: true })) return;
+  action(b, () => post('/api/tilecache/clear'), r => `Cancellate ${r.deleted} tessere`).then(loadTileCache);
 };
 $('tc-reload').onclick = () => loadTileCache();
 
@@ -630,7 +649,7 @@ $('add-user').onclick = () => userForm(null);
 
 // ---------- rubrica del gateway
 let ctc = null;
-async function loadContacts() {
+export async function loadContacts() {
   try { ctc = await api('/api/contacts'); }
   catch (e) { if (e.message !== 'login') $('ctc-list').replaceChildren(el('p', { className: 'muted', textContent: 'Rubrica non disponibile: ' + e.message })); return; }
   $('ctc-manual').checked = ctc.manual_add;
@@ -652,7 +671,8 @@ function renderContacts() {
     const rm = el('button', { className: 'small danger', textContent: 'Rimuovi' });
     rm.onclick = async () => {
       const warn = c.used_by.length ? `\nATTENZIONE: è usato da ${c.used_by.join(', ')}: smetterà di funzionare finché il nodo non viene riaggiunto.` : '';
-      if (!confirm(`Rimuovere ${c.name} dalla rubrica del gateway?${warn}\nSe il nodo manda un nuovo advert può tornare in rubrica.`)) return;
+      if (!await ask({ title: 'Rimuovere il contatto dalla rubrica del gateway?', target: c.name, danger: true, ok: 'Rimuovi',
+        text: (warn ? warn.trim() + ' ' : '') + 'Se il nodo manda un nuovo advert può tornare in rubrica.' })) return;
       action(rm, () => del(`/api/contacts/${enc_}` + (c.used_by.length ? '?force=true' : '')), 'Contatto rimosso').then(loadContacts);
     };
     const acts = el('span', { className: 'acts' }, fav, path);
@@ -706,7 +726,7 @@ function renderSolar(r) {
   }));
   if (!r.repeaters.length) $('solar-reps').replaceChildren(el('p', { className: 'muted', textContent: 'Nessun ripetitore configurato.' }));
 }
-async function loadSolar() {
+export async function loadSolar() {
   try { renderSolar(await api('/api/solar')); } catch (e) { }
 }
 $('form-solar').enabled.onchange = e => { e.target.form.alerts.disabled = !e.target.checked; };
@@ -737,7 +757,7 @@ function renderClean(r) {
   $('clean-preview').textContent = parts.join(' ');
   $('clean-run').disabled = !p || !p.remove.length;
 }
-async function loadClean() {
+export async function loadClean() {
   try { renderClean(await api('/api/contacts/cleanup')); } catch (e) { }
 }
 $('form-clean').onsubmit = e => {
@@ -745,18 +765,30 @@ $('form-clean').onsubmit = e => {
   action(f.querySelector('.primary'), () => put('/api/contacts/cleanup', { enabled: f.enabled.checked, days: +f.days.value || 30, relays: f.relays.checked }),
     'Impostazioni salvate').then(r => r && renderClean(r));
 };
-$('clean-run').onclick = e => {
+$('clean-run').onclick = async e => {
+  const b = e.currentTarget;
   const n = ($('clean-preview').textContent.match(/toglierebbe (\d+)/) || [])[1];
-  if (!confirm(`Togliere adesso ${n || 'i'} contatti non sentiti da più di ${$('form-clean').days.value} giorni dalla rubrica del gateway?\nI preferiti restano. Un contatto tolto rientra al suo prossimo advert.`)) return;
-  action(e.target, () => post('/api/contacts/cleanup/run'), r => `Tolti ${r.removed.length} contatti` + (r.errors.length ? ` (${r.errors.length} non riusciti)` : ''))
+  if (!await ask({ title: 'Pulire la rubrica del gateway?', target: `${n || 'i'} contatti non sentiti da più di ${$('form-clean').days.value} giorni`,
+    text: 'I preferiti restano. Un contatto tolto rientra al suo prossimo advert.', ok: 'Pulisci', danger: true })) return;
+  action(b, () => post('/api/contacts/cleanup/run'), r => `Tolti ${r.removed.length} contatti` + (r.errors.length ? ` (${r.errors.length} non riusciti)` : ''))
     .then(() => { loadClean(); loadContacts(); });
 };
 
 // ---------- Gestione → Telegram → Grafici negli avvisi
-async function loadAlertCharts() {
+export async function loadAlertCharts() {
   try { $('tg-charts').checked = (await api('/api/alerts/charts')).enabled; } catch (e) { }
 }
 $('tg-charts').onchange = e => {
   const on = e.target.checked;
   action(null, () => put('/api/alerts/charts', { enabled: on }), on ? 'Gli avvisi arriveranno con il grafico' : 'Avvisi solo testo').then(loadAlertCharts);
 };
+
+// dalla colonna della mappa: apre il modulo giusto in Gestione
+async function openAdminForm(fn, arg, sec) {
+  hooks.setTab('admin');
+  if (!adm) await loadAdmin();
+  setAdmSec(sec);
+  fn(arg);
+}
+hooks.editTracker = t => openAdminForm(trackerForm, t, 'dispositivi');
+hooks.editRepeater = r => openAdminForm(repForm, r, 'rete');

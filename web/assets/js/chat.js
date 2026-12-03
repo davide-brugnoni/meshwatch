@@ -1,9 +1,11 @@
 // MeshWatch — chat dalla radio gateway
+import { $, el, me, live, hooks, api, post, del, action, ask, toast, setBusy, fmtAgo } from './core.js';
+import { hopsText, isPhone } from './map.js';
 // ---------- chat
 // I messaggi arrivano alla radio anche a pagina chiusa e restano nel database del Raspberry.
 // Il Raspberry avvisa la pagina appena c'è una novità (tempo reale); senza, la pagina
 // chiede le novità ogni 4 secondi quando la chat è aperta, ogni 30 altrimenti.
-const chat = { list: null, cur: null, lastId: 0, msgs: new Map(), timer: null };
+export const chat = { list: null, cur: null, lastId: 0, msgs: new Map(), timer: null };
 const enc = new TextEncoder();
 const STATUS = {
   queued: ['in coda (la radio sta finendo un\'altra richiesta)', false], sending: ['invio…', false],
@@ -16,7 +18,7 @@ const canChat = () => me && ['admin', 'viewer'].includes(me.role);
 function fmtTime(ts) { return new Date(ts * 1000).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }); }
 function fmtDay(ts) { return new Date(ts * 1000).toLocaleDateString('it-IT', { weekday: 'short', day: '2-digit', month: 'long' }); }
 
-function setUnread(n) {
+export function setUnread(n) {
   [$('tab-chat'), document.querySelector('#mnav [data-t=chat]')].forEach(b => {
     if (!b) return;
     b.querySelectorAll('.count').forEach(x => x.remove());
@@ -25,7 +27,7 @@ function setUnread(n) {
   document.title = n > 0 ? `(${n}) MeshWatch` : 'MeshWatch';
 }
 
-async function loadChat() {
+export async function loadChat() {
   await loadChatList();
   if (chat.cur) openConv(chat.cur.kind, chat.cur.peer, chat.cur.name, true);
 }
@@ -46,7 +48,9 @@ function renderConvs() {
       el('div', { className: 'conv-top' }, el('span', { className: 'conv-name' }, (c.kind === 'chan' ? '# ' : '') + (c.peer_name || c.peer),
         c.unread ? el('span', { className: 'count', textContent: String(c.unread) }) : null), el('span', { className: 'when', textContent: fmtAgo(c.ts) })),
       el('span', { className: 'conv-last', textContent: last }));
+    item.tabIndex = 0; item.setAttribute('role', 'button');
     item.onclick = () => openConv(c.kind, c.peer, c.peer_name || c.peer);
+    item.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); item.click(); } };
     box.append(item);
   });
 }
@@ -155,16 +159,16 @@ function notifyMsgs(list) {
   n.replaceChildren(x, el('b', { textContent: 'Nuovo messaggio · ' + name }),
     el('span', { textContent: (m.sender ? m.sender + ': ' : '') + m.text }),
     el('small', { textContent: (others ? `e altri ${others} · ` : '') + 'tocca per aprire' }));
-  n.onclick = () => { n.hidden = true; setTab('chat'); openConv(m.kind, m.peer, m.peer_name || m.peer); };
+  n.onclick = () => { n.hidden = true; hooks.setTab('chat'); openConv(m.kind, m.peer, m.peer_name || m.peer); };
   n.hidden = false;
   clearTimeout(n._h); n._h = setTimeout(() => n.hidden = true, 15000);
 }
-function chatPollSoon() { if (canChat()) { clearTimeout(chat.timer); chat.timer = setTimeout(chatPoll, 300); } }
+export function chatPollSoon() { if (canChat()) { clearTimeout(chat.timer); chat.timer = setTimeout(chatPoll, 300); } }
 
 async function sendChat(text, btn) {
   if (!chat.cur) return;
   text = text.trim(); if (!text) return;
-  if (btn) btn.disabled = true;
+  setBusy(btn, true);
   try {
     const r = await post('/api/chat', { kind: chat.cur.kind, peer: chat.cur.peer, text });
     chat.msgs.set(r.message.id, r.message);
@@ -173,7 +177,7 @@ async function sendChat(text, btn) {
     if (btn === $('chat-send')) { $('chat-text').value = ''; updateLen(); }
     loadChatList(); chatPollSoon();
   } catch (e) { if (e.message !== 'login') toast('Errore: ' + e.message, true); }
-  finally { if (btn) btn.disabled = false; if (btn === $('chat-send')) updateLen(); }
+  finally { setBusy(btn, false); if (btn === $('chat-send')) updateLen(); }
 }
 $('chat-form').onsubmit = e => { e.preventDefault(); sendChat($('chat-text').value, $('chat-send')); };
 $('chat-text').oninput = updateLen;
@@ -187,13 +191,14 @@ $('chat-open').onclick = () => {
   $('chat-target').value = '';
 };
 $('chat-back').onclick = () => { document.body.classList.remove('chat-open'); chat.cur = null; renderConvs(); };
-$('chat-del').onclick = e => {
-  if (!chat.cur || !confirm(`Cancellare tutti i messaggi con ${chat.cur.name} dal Raspberry?`)) return;
+$('chat-del').onclick = async e => {
+  if (!chat.cur || !await ask({ title: 'Cancellare la conversazione?', text: 'Tutti i messaggi vengono eliminati dal Raspberry. Non si può annullare.',
+    target: chat.cur.name, ok: 'Cancella messaggi', danger: true })) return;
   action(e.target, () => del(`/api/chat?kind=${chat.cur.kind}&peer=${encodeURIComponent(chat.cur.peer)}`), 'Conversazione cancellata')
     .then(() => { chat.msgs.clear(); renderMsgs(true); loadChatList(); });
 };
-function writeTo(c) {   // dalla rubrica: apre la chat con quel contatto
-  setTab('chat');
+export function writeTo(c) {   // dalla rubrica: apre la chat con quel contatto
+  hooks.setTab('chat');
   const go = () => openConv('dm', c.public_key.slice(0, 12), c.name);
   chat.list ? go() : setTimeout(go, 400);
 }
