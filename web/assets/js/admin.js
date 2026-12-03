@@ -683,3 +683,80 @@ $('ctc-manual').onchange = e => {
   const on = e.target.checked;
   action(null, () => put('/api/contacts/settings', { manual_add: on }), on ? 'Aggiunta manuale attiva' : 'Aggiunta automatica attiva').then(loadContacts);
 };
+
+// ---------- Gestione → Rete → Ripetitori solari e meteo
+function renderSolar(r) {
+  const f = $('form-solar');
+  f.enabled.checked = r.enabled; f.alerts.checked = r.alerts; f.alerts.disabled = !r.enabled;
+  $('solar-refresh').disabled = !r.enabled;
+  const v = x => (+x).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  $('solar-reps').replaceChildren(...r.repeaters.map(x => {
+    const fc = x.forecast;
+    let info;
+    if (!x.solar) info = 'nessun pannello solare riconosciuto (la tensione non sale e scende ogni giorno)';
+    else if (!r.enabled) info = 'solare · previsione spenta';
+    else if (!x.position) info = 'solare · posizione sconosciuta: serve un advert con la posizione';
+    else if (!fc || fc.error) info = 'solare · ' + (fc ? fc.error : 'in attesa del meteo');
+    else info = el('span', {}, 'solare · minima prevista ', el('b', { textContent: v(fc.min_v) + ' V' }),
+      fc.below_day ? ` · sotto la soglia il ${fc.below_day.split('-').reverse().slice(0, 2).join('/')}` : ' · sopra la soglia tutta la settimana',
+      ` · meteo di ${fmtAgo(fc.fetched)}`);
+    return el('div', { className: 'item' },
+      el('span', { className: 'name' }, dot(!x.solar ? '' : fc && fc.below_day ? 'ko' : fc && !fc.error ? 'ok' : ''), x.name),
+      el('span', { className: 'info' }, info));
+  }));
+  if (!r.repeaters.length) $('solar-reps').replaceChildren(el('p', { className: 'muted', textContent: 'Nessun ripetitore configurato.' }));
+}
+async function loadSolar() {
+  try { renderSolar(await api('/api/solar')); } catch (e) { }
+}
+$('form-solar').enabled.onchange = e => { e.target.form.alerts.disabled = !e.target.checked; };
+$('form-solar').onsubmit = e => {
+  e.preventDefault(); const f = e.target;
+  action(f.querySelector('.primary'), () => put('/api/solar', { enabled: f.enabled.checked, alerts: f.alerts.checked }),
+    'Impostazioni salvate').then(r => r && renderSolar(r));
+};
+$('solar-refresh').onclick = e => action(e.target, () => post('/api/solar/refresh'),
+  r => r.updated ? `Meteo aggiornato per ${r.updated} ripetitor${r.updated === 1 ? 'e' : 'i'}` : 'Nessun ripetitore solare con posizione').then(r => r && renderSolar(r));
+
+// ---------- Gestione → Rete → Rubrica: pulizia (mai i preferiti)
+function renderClean(r) {
+  const f = $('form-clean');
+  f.enabled.checked = r.enabled; f.days.value = r.days; f.relays.checked = r.relays;
+  const p = r.preview, k = p ? p.kept : null;
+  const parts = [];
+  if (!p) parts.push('Radio gateway non collegata: anteprima non disponibile.');
+  else {
+    parts.push(p.remove.length ? `Adesso toglierebbe ${p.remove.length} contatt${p.remove.length === 1 ? 'o' : 'i'} su ${p.total}: `
+      + p.remove.slice(0, 12).map(x => `${x.name || x.public_key.slice(0, 8)} (${x.days} g)`).join(', ') + (p.remove.length > 12 ? '…' : '')
+      : `Nessun contatto da togliere (su ${p.total}).`);
+    const pl = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+    parts.push(`Restano comunque: ${pl(k.favorite, 'preferito', 'preferiti')}, ${pl(k.used, 'usato', 'usati')} da MeshWatch`
+      + (r.relays ? '' : `, ${pl(k.relay, 'ripetitore', 'ripetitori')}`) + (k.unknown ? `, ${k.unknown} senza data` : '') + '.');
+  }
+  if (r.last_run) parts.push(`Ultima pulizia ${fmtAgo(r.last_run)}: ${r.last_removed} tolti.`);
+  $('clean-preview').textContent = parts.join(' ');
+  $('clean-run').disabled = !p || !p.remove.length;
+}
+async function loadClean() {
+  try { renderClean(await api('/api/contacts/cleanup')); } catch (e) { }
+}
+$('form-clean').onsubmit = e => {
+  e.preventDefault(); const f = e.target;
+  action(f.querySelector('.primary'), () => put('/api/contacts/cleanup', { enabled: f.enabled.checked, days: +f.days.value || 30, relays: f.relays.checked }),
+    'Impostazioni salvate').then(r => r && renderClean(r));
+};
+$('clean-run').onclick = e => {
+  const n = ($('clean-preview').textContent.match(/toglierebbe (\d+)/) || [])[1];
+  if (!confirm(`Togliere adesso ${n || 'i'} contatti non sentiti da più di ${$('form-clean').days.value} giorni dalla rubrica del gateway?\nI preferiti restano. Un contatto tolto rientra al suo prossimo advert.`)) return;
+  action(e.target, () => post('/api/contacts/cleanup/run'), r => `Tolti ${r.removed.length} contatti` + (r.errors.length ? ` (${r.errors.length} non riusciti)` : ''))
+    .then(() => { loadClean(); loadContacts(); });
+};
+
+// ---------- Gestione → Telegram → Grafici negli avvisi
+async function loadAlertCharts() {
+  try { $('tg-charts').checked = (await api('/api/alerts/charts')).enabled; } catch (e) { }
+}
+$('tg-charts').onchange = e => {
+  const on = e.target.checked;
+  action(null, () => put('/api/alerts/charts', { enabled: on }), on ? 'Gli avvisi arriveranno con il grafico' : 'Avvisi solo testo').then(loadAlertCharts);
+};

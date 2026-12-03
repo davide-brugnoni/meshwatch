@@ -55,6 +55,9 @@ jobs:
       - name: Test sensori, percorsi, copertura, tempo reale e bot
         run: python tests/test_features.py
 
+      - name: Grafici su Telegram, previsione solare, salute, punti critici, pulizia rubrica
+        run: python tests/test_graphs.py
+
       - name: Firmware MeshCore (gateway e ripetitori)
         run: python tests/test_firmware.py
 

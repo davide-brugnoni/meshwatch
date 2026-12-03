@@ -155,6 +155,21 @@ class ContactSettingsIn(BaseModel):
     manual_add: bool
 
 
+class CleanupIn(BaseModel):
+    enabled: bool | None = None
+    days: int | None = Field(None, ge=7, le=365)
+    relays: bool | None = None
+
+
+class SolarIn(BaseModel):
+    enabled: bool | None = None
+    alerts: bool | None = None
+
+
+class AlertChartsIn(BaseModel):
+    enabled: bool
+
+
 class UserIn(BaseModel):
     username: str | None = Field(None, pattern=r"^[A-Za-z0-9_.-]{2,32}$")
     password: str | None = Field(None, min_length=6, max_length=128)
@@ -393,6 +408,50 @@ def create_app(core, auth, web_cfg, updater=None, tiles=None):
         gone = {"off": "spenti", "repeaters": "solo ripetitori", "all": "tutti i nodi"}[st["gone"]]
         audit(u, "avvisi nodi", f"nuovi {'sì' if st['new'] else 'no'}, spariti: {gone} dopo {st['gone_h']} ore")
         return st
+
+    # ---------- ripetitori solari: previsione con il meteo (Gestione → Rete)
+    def solar_info():
+        contacts = core.mesh.contacts() if core.mesh.connected else []
+        out = core.solar.settings()
+        out["repeaters"] = []
+        for r in db.repeaters():
+            f = core.solar.forecast(r["name"], None, contacts) if out["enabled"] else None
+            out["repeaters"].append({"name": r["name"], "solar": core.solar.is_solar(r["name"]),
+                                     "position": core.solar.position(r["name"], contacts) is not None,
+                                     "forecast": f})
+        return out
+
+    @app.get("/api/solar")
+    async def solar_get(u=Depends(admin)):
+        return await asyncio.to_thread(solar_info)
+
+    @app.put("/api/solar")
+    async def solar_set(body: SolarIn, u=Depends(admin)):
+        st = core.solar.set_settings(body.enabled, body.alerts)
+        audit(u, "previsione solare", ("attiva" if st["enabled"] else "spenta")
+              + (", avvisi sì" if st["alerts"] else ", avvisi no"))
+        return await asyncio.to_thread(solar_info)
+
+    @app.post("/api/solar/refresh")
+    async def solar_refresh(u=Depends(admin)):
+        contacts = core.mesh.contacts() if core.mesh.connected else []
+        done = 0
+        for r in db.repeaters():
+            pos = core.solar.position(r["name"], contacts)
+            if pos and core.solar.is_solar(r["name"]) and await core.solar.refresh_place(*pos, force=True):
+                done += 1
+        return {"ok": True, "updated": done, **(await asyncio.to_thread(solar_info))}
+
+    # ---------- grafico sotto gli avvisi di Telegram
+    @app.get("/api/alerts/charts")
+    async def alert_charts_get(u=Depends(admin)):
+        return {"enabled": db.get("tg_alert_charts", "1") == "1"}
+
+    @app.put("/api/alerts/charts")
+    async def alert_charts_set(body: AlertChartsIn, u=Depends(admin)):
+        db.set("tg_alert_charts", "1" if body.enabled else "0")
+        audit(u, "grafico negli avvisi", "sì" if body.enabled else "no")
+        return {"enabled": body.enabled}
 
     # ---------- dashboard pubblica (Gestione → Dashboard)
     def publish_info():
@@ -704,6 +763,34 @@ def create_app(core, auth, web_cfg, updater=None, tiles=None):
         if uses and not force:
             raise HTTPException(409, "usato da: " + ", ".join(uses))
         return await contact_action(u, "contatto rimosso dal gateway", c, core.mesh.remove_contact(c))
+
+    # pulizia della rubrica: mai i preferiti né i contatti usati da dispositivi e ripetitori
+    def cleanup_info():
+        st = core.addressbook.settings()
+        st["preview"] = core.addressbook.candidates(core.mesh.contacts()) if core.mesh.connected else None
+        return st
+
+    @app.get("/api/contacts/cleanup")
+    async def cleanup_get(u=Depends(admin)):
+        return cleanup_info()
+
+    @app.put("/api/contacts/cleanup")
+    async def cleanup_set(body: CleanupIn, u=Depends(admin)):
+        st = core.addressbook.set_settings(body.enabled, body.days, body.relays)
+        audit(u, "pulizia rubrica", ("automatica ogni notte" if st["enabled"] else "solo a mano")
+              + f", contatti non sentiti da {st['days']} giorni" + (", anche ripetitori" if st["relays"] else ""))
+        return cleanup_info()
+
+    @app.post("/api/contacts/cleanup/run")
+    async def cleanup_run(u=Depends(admin)):
+        need_radio()
+        try:
+            res = await core.addressbook.run(user=u["username"], notify=False)
+        except RuntimeError as e:
+            raise HTTPException(400, str(e))
+        if not res["removed"]:
+            audit(u, "pulizia rubrica", "nessun contatto da togliere")
+        return res
 
     @app.post("/api/contacts/pending/{key}")
     async def contact_add_pending(key: str, u=Depends(admin)):

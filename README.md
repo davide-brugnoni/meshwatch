@@ -1,7 +1,7 @@
 # MeshWatch
 
 [![Test](https://github.com/davide-brugnoni/meshwatch/actions/workflows/test.yml/badge.svg)](https://github.com/davide-brugnoni/meshwatch/actions/workflows/test.yml)
-![Versione](https://img.shields.io/badge/versione-1.1.0-blue)
+![Versione](https://img.shields.io/badge/versione-1.2.0-blue)
 ![Python](https://img.shields.io/badge/python-3.11%2B-blue)
 [![Licenza MIT](https://img.shields.io/badge/licenza-MIT-green)](LICENSE)
 
@@ -27,6 +27,7 @@ Gira su un Raspberry Pi con una radio MeshCore in modalità *Companion USB* (Hel
 - [Sensori](#sensori)
 - [Mappa della rete e rubrica](#mappa-della-rete-e-rubrica)
 - [Statistiche della rete](#statistiche-della-rete)
+- [Ripetitori solari e meteo](#ripetitori-solari-e-meteo)
 - [Dashboard pubblica](#dashboard-pubblica)
 - [Percorso dei pacchetti](#percorso-dei-pacchetti)
 - [Mappa della copertura](#mappa-della-copertura)
@@ -65,7 +66,10 @@ Gira su un Raspberry Pi con una radio MeshCore in modalità *Companion USB* (Hel
 - **Chat**: messaggi privati e canali (Public e canali privati) direttamente dalla Heltec collegata al Raspberry, dalla pagina, senza accendere un altro dispositivo. Conferma di consegna, nuovi tentativi automatici, messaggi salvati anche a pagina chiusa.
 - **Mappa della rete**: livello "Rete MeshCore" con i nodi che annunciano la posizione e i collegamenti tra ripetitori vicini colorati per SNR.
 - **Statistiche della rete** (scheda *Statistiche*): storico di tutti i nodi sentiti (prima e ultima volta, advert, salti, SNR, RSSI) con **nodi nuovi e spariti** e classifiche; andamento della rete (nodi attivi al giorno, pacchetti all'ora, mappa di calore giorno × ora, tipi di pacchetto); **disponibilità dei ripetitori** su 24 ore, 7 e 30 giorni con calendario; **previsione della batteria** (anche con pannello solare); **confronto tra ripetitori**; **qualità dei collegamenti** nel tempo. Avvisi Telegram facoltativi per i nodi nuovi e per quelli che non si sentono più.
-- **Rubrica del gateway**: contatti della Heltec con salti, posizione e ultimo advert; preferiti, azzera percorso, rimuovi, aggiunta manuale dei nuovi nodi.
+- **Rubrica del gateway**: contatti della Heltec con salti, posizione e ultimo advert; preferiti, azzera percorso, rimuovi, aggiunta manuale dei nuovi nodi. **Pulizia della rubrica**, a mano o ogni notte: toglie i contatti non sentiti da N giorni e non tocca mai i preferiti né quelli usati da MeshWatch.
+- **Salute dei ripetitori**: un voto da 0 a 100 per ripetitore (risposte, batteria, segnale dai vicini, rumore, errori, riavvii) con i problemi spiegati, nella scheda Statistiche e in `/rete`.
+- **Punti critici della rete**: i ripetitori che, se cadono, lasciano altri nodi senza strada verso il gateway, con l'elenco dei nodi che resterebbero isolati e quanti percorsi passano da lì.
+- **Ripetitori solari e meteo**: per i ripetitori a pannello solare MeshWatch impara quanto si ricarica la batteria per ogni kWh/m² di sole e, con l'irraggiamento previsto da **Open-Meteo**, stima la tensione dei prossimi 7 giorni; avviso su Telegram se scenderà sotto la soglia.
 - **Mappe a scelta**: OpenStreetMap, CyclOSM, OpenTopoMap, satellite Esri (con o senza nomi). La scelta resta salvata nel browser.
 - **Cache delle mappe**: il Raspberry conserva le tessere già viste, così le zone abituali si aprono subito e restano visibili anche senza Internet. Spazio massimo e pulizia dalla Gestione.
 - **Firmware MeshCore**: aggiornamento del firmware della radio gateway (ESP32 e nRF52) dalla pagina o da Telegram, con controllo del file e senza perdere nome, chiavi, rubrica e canali; versione di ogni ripetitore e avviso quando ne esce una più recente, con **controllo automatico** nel giorno e all'ora che scegli (di base la domenica alle 9).
@@ -75,7 +79,7 @@ Gira su un Raspberry Pi con una radio MeshCore in modalità *Companion USB* (Hel
 - **Radio**: se la radio si scollega arriva un avviso su Telegram e dopo 3 minuti il programma la ricollega da solo, ritrovando la porta USB anche se è cambiata.
 - **Manutenzione e backup**: pulizia automatica dei dati più vecchi di N giorni (default 180); backup divisi in **configurazione** (dispositivi, ripetitori, utenti, avvisi e `config.yaml`, pochi kB) e **dati** (tutto lo storico), oppure completo, scaricabili dalla pagina o inviati ogni settimana su Telegram, facoltativamente protetti da password; **ripristino dalla pagina** con verifica preventiva e annullamento.
 - **Registro attività**: login, tentativi falliti e ogni azione di gestione, dalla pagina e da Telegram.
-- **Telegram**: posizione con pin e link Google Maps, ultima posizione, traccia, **posizione in diretta**, **mappa come immagine** con la traccia, statistiche, **statistiche della rete** (`/rete`), stato del Raspberry, **riepilogo giornaliero** automatico, aggiornamento del programma e del firmware, avvisi (dispositivo che non risponde, batteria bassa, soglie dei sensori, ripetitore muto, radio scollegata, nodi nuovi e spariti, nuova versione del programma o del firmware). Funziona anche nei gruppi, con gli stessi permessi della pagina.
+- **Telegram**: posizione con pin e link Google Maps, ultima posizione, traccia, **posizione in diretta**, **mappa come immagine** con la traccia, **grafici come immagine** (`/grafico`: ripetitori, gateway, dispositivi, rete), avvisi con il grafico delle ultime 48 ore, statistiche, **statistiche della rete** (`/rete`), stato del Raspberry, **riepilogo giornaliero** automatico, aggiornamento del programma e del firmware, avvisi (dispositivo che non risponde, batteria bassa, soglie dei sensori, ripetitore muto, radio scollegata, nodi nuovi e spariti, nuova versione del programma o del firmware). Funziona anche nei gruppi, con gli stessi permessi della pagina.
 - **Avvisi batteria bassa** (Gestione → Dispositivi → Avvisi batteria bassa): ogni quanto ripeterli finché la batteria resta bassa (o una volta sola) e una fascia oraria di silenzio (es. 22:00-07:00). Vale per i dispositivi seguiti e per i ripetitori.
 - **Tempo reale**: posizioni, ripetitori, stato della radio e messaggi compaiono sulla pagina appena arrivano, senza ricaricare.
 - **Da telefono**: pagina pensata anche per lo smartphone (barra in basso Mappa · Nodi · Chat · Statistiche · Gestione).
@@ -91,6 +95,12 @@ Gira su un Raspberry Pi con una radio MeshCore in modalità *Companion USB* (Hel
 ## Novità
 
 Le ultime funzionalità aggiunte (si installano con l'[aggiornamento dalla pagina](#aggiornamenti) o da Telegram con `/aggiornamento`):
+
+- **Grafici su Telegram**: `/grafico` o il pulsante **📈 Grafici** mandano come immagine batteria, rumore, RSSI, SNR e traffico di un ripetitore, il gateway, batteria, richieste e sensori di un dispositivo, oppure nodi, pacchetti e advert della rete, per 24 ore, 7 o 30 giorni. Vedi [Grafici su Telegram](#grafici-su-telegram).
+- **Avvisi con il grafico**: batteria bassa, ripetitore che non risponde, sensore fuori soglia e previsione solare arrivano con il grafico delle ultime 48 ore (si spegne in **Gestione → Telegram → Grafici negli avvisi**).
+- **Ripetitori solari e meteo**: previsione della batteria dei prossimi 7 giorni con l'irraggiamento di Open-Meteo, avviso se scenderà sotto la soglia. Vedi [Ripetitori solari e meteo](#ripetitori-solari-e-meteo).
+- **Salute dei ripetitori** e **punti critici della rete** nella scheda Statistiche e in `/rete`. Vedi [Statistiche della rete](#statistiche-della-rete).
+- **Pulizia della rubrica** in **Gestione → Rete → Rubrica del gateway**: a mano o ogni notte, toglie i contatti non sentiti da N giorni; i preferiti restano sempre.
 
 - **Dashboard pubblica**: solo le statistiche della rete, inviate a un sito esterno (per esempio Cloudflare Pages), senza dati personali e senza aprire porte. Si configura tutto da **Gestione → Dashboard**. Vedi [Dashboard pubblica](#dashboard-pubblica).
 - **Scheda Statistiche**: storico di tutti i nodi sentiti con nodi nuovi e spariti, andamento della rete, mappa di calore del traffico, disponibilità dei ripetitori, previsione della batteria, confronto e qualità dei collegamenti. Vedi [Statistiche della rete](#statistiche-della-rete).
@@ -338,7 +348,8 @@ Il bot funziona in *polling*: non serve aprire porte né esporre il Raspberry. S
 | `/sensori` · `/percorso` | ultimi valori dei sensori · ripetitori attraversati dall'ultima risposta |
 | `/mappa` · `/mappa 7` | **immagine della mappa** con la traccia delle ultime 24 ore · degli ultimi 7 giorni, l'ultima posizione, gateway e ripetitori della zona |
 | `/nodi` · `/aggiorna` | stato di dispositivi e ripetitori · interroga subito i ripetitori (solo chat admin) |
-| `/rete` | statistiche della rete: nodi attivi, nuovi e spariti, più attivi, disponibilità e batteria dei ripetitori (es. *risponde 100% · 🔋 4.12 V*, con previsione), collegamenti peggiorati |
+| `/rete` | statistiche della rete: salute dei ripetitori (voto su 100 e cosa non va), nodi attivi, nuovi e spariti, più attivi, disponibilità e batteria dei ripetitori (es. *risponde 100% · 🔋 4.12 V*, con previsione e, per i solari, il sole previsto), punti critici, collegamenti peggiorati |
+| `/grafico` · `/grafico Rip-Monte 7` | **grafici come immagine**: senza nome pulsanti per scegliere ripetitore, gateway, dispositivo o rete; con il nome (anche solo l'inizio) e i giorni il grafico subito |
 | `/sistema` | Raspberry (temperatura, memoria, disco, tensione bassa), radio, database, ultimo backup |
 | `/riepilogo` | riepilogo della giornata con la mappa; `/riepilogo 21:00` ogni giorno a quell'ora, `/riepilogo no` lo spegne |
 | `/intervallo 30` · `/pausa` · `/riprendi` | gestione del tracciamento (solo chat admin) |
@@ -348,7 +359,7 @@ Il bot funziona in *polling*: non serve aprire porte né esporre il Raspberry. S
 | `/aggiornamento` · `/versione` | versione installata e, se ne è uscita una nuova, pulsante **Aggiorna ora** con conferma (solo chat admin) |
 | `/terminale` · `/fine` | comandi CLI a un ripetitore (solo chat admin) · chiude il terminale |
 
-La tastiera del bot ha i pulsanti 📍 Posizione ora, 🕓 Ultima posizione, 🗺 Mappa, 👣 Segui 2 ore, 📊 Statistiche, 📝 Riepilogo, 📡 Nodi, 📶 Rete e 🖥 Sistema. Dopo un aggiornamento che la cambia il bot la rimanda da solo una volta; altrimenti basta /start.
+La tastiera del bot ha i pulsanti 📍 Posizione ora, 🕓 Ultima posizione, 🗺 Mappa, 👣 Segui 2 ore, 📊 Statistiche, 📈 Grafici, 📝 Riepilogo, 📡 Nodi, 📶 Rete e 🖥 Sistema. Dopo un aggiornamento che la cambia il bot la rimanda da solo una volta; altrimenti basta /start.
 
 Con più dispositivi si scrive il nome dopo il comando, anche solo l'inizio e senza badare alle maiuscole: `/dove escursionista`, `/stats 7 esc`, `/intervallo 15 ciclista`, `/segui 3 esc`. Senza nome il bot chiede quale con dei pulsanti. Scrivendo `/` Telegram mostra l'elenco dei comandi.
 
@@ -370,6 +381,7 @@ Le cose che si fanno più spesso dopo una risposta o un avviso hanno un pulsante
 |---|---|
 | una posizione (adesso o ultima) | 🔄 Di nuovo · 🗺 Mappa · 👣 Segui |
 | mappa e statistiche | 📅 gli altri periodi: 24 ore · 7 giorni · 30 giorni |
+| un grafico | 📅 gli altri periodi · 📈 Altri grafici |
 | posizione in diretta | ⏹ Basta · altre durate (1, 2, 4, 8 ore) |
 | pausa / ripresa del tracciamento | ▶️ Riprendi / ⏸ Pausa (solo admin) |
 | `/nodi` | 🔄 Interroga i ripetitori (solo admin) |
@@ -386,7 +398,11 @@ Arrivano a tutte le chat in `allowed_chat_ids` (e in `admin_chat_ids`), in paral
 - radio scollegata e ricollegata;
 - nodo nuovo sentito e nodo che non si sente più (facoltativi, in **Gestione → Telegram → Avvisi nodi**);
 - nuova versione di MeshWatch disponibile (una volta per versione), esito di aggiornamenti e ripristini;
-- nuovo firmware MeshCore per il gateway e ripetitori rimasti indietro (una volta per versione), avanzamento ed esito dell'aggiornamento del firmware.
+- nuovo firmware MeshCore per il gateway e ripetitori rimasti indietro (una volta per versione), avanzamento ed esito dell'aggiornamento del firmware;
+- ripetitore solare che, con il meteo previsto, scenderà sotto la soglia entro 3 giorni (al massimo ogni 2 giorni, si spegne in **Gestione → Rete → Ripetitori solari e meteo**);
+- contatti tolti dalla pulizia automatica della rubrica.
+
+**Grafico nell'avviso**: batteria bassa (dispositivo e ripetitore), ripetitore che non risponde, sensore fuori soglia e previsione solare arrivano come immagine con il testo sotto: il grafico delle ultime 48 ore (per la previsione solare, la settimana con il sole previsto). I pulsanti restano. Si spegne in **Gestione → Telegram → Grafici negli avvisi**; senza Pillow arriva solo il testo.
 
 Gli avvisi su cui si può fare qualcosa arrivano con i pulsanti:
 
@@ -397,6 +413,19 @@ Gli avvisi su cui si può fare qualcosa arrivano con i pulsanti:
 | sensore fuori soglia | 🌡️ Sensori |
 | ripetitore che non risponde | 🔄 Interroga ora (solo chat admin) |
 | nuova versione | ⬆️ Installa, solo nelle chat admin: ricontrolla la versione e chiede conferma come `/aggiornamento` |
+
+### Grafici su Telegram
+
+`/grafico` (o il pulsante **📈 Grafici**) manda un'immagine con più pannelli che condividono l'asse del tempo; grandezze diverse stanno in pannelli diversi, mai due scale nello stesso.
+
+| Grafico | Pannelli |
+|---|---|
+| 📡 ripetitore | batteria con la soglia · rumore di fondo e RSSI · SNR · traffico (ricevuti, inviati, duplicati all'ora). Per un ripetitore solare, su 7 e 30 giorni: batteria con la **previsione col meteo** (tratteggiata, dopo *adesso*) e il sole di ogni giorno, passato e previsto |
+| 📻 gateway | rumore · traffico · tempo in aria in trasmissione e in ricezione |
+| 📍 dispositivo | batteria con la soglia · richieste di posizione con e senza risposta · fino a 3 sensori, con la soglia se c'è |
+| 📶 rete | nodi attivi (all'ora o al giorno) · pacchetti sentiti dal gateway · advert ricevuti |
+
+Sotto il grafico ci sono i pulsanti per gli altri periodi (24 ore, 7 o 30 giorni) e **📈 Altri grafici**. Con `/grafico nome giorni` (anche `/grafico 7 nome`) si va diretti; il nome può essere solo l'inizio. I grafici sono per tutte le chat autorizzate (solo lettura). Li disegna il Raspberry con Pillow in un paio di secondi; dove mancano dati la linea si interrompe, e dopo un riavvio del ripetitore il tratto del traffico si salta.
 
 ### Mappa e riepilogo su Telegram
 
@@ -450,10 +479,26 @@ La scheda **Statistiche** (admin e viewer) raccoglie in una pagina quello che il
 - **Confronto tra ripetitori**: tabella delle ultime 24 ore (gateway compreso) con rumore, SNR, RSSI, pacchetti all'ora, duplicati, errori, airtime, coda; il valore peggiore di ogni colonna è segnato.
 - **Batteria dei ripetitori**: quanto scende al giorno negli ultimi 7 giorni e tra quanti giorni arriva alla soglia `repeater_low_battery_v` (3,4 V se non c'è); riconosce i ripetitori con pannello solare e dice se il bilancio giornaliero è in pari.
 - **Qualità dei collegamenti**: SNR tra ripetitori vicini (letto ogni 6 ore) e dei nodi sentiti direttamente dal gateway, con il confronto con la settimana prima: in alto quelli peggiorati di più.
+- **Salute dei ripetitori**: voto da 0 a 100 con barra e semaforo (sopra 80 buono, da 60 a 80 da guardare, sotto 60 da controllare) e i problemi in parole (*risponde solo al 82% delle richieste*, *riavviato 3 volte in 7 giorni (cali di tensione?)*, *rumore di fondo alto*, *sente male i vicini*, *col meteo previsto scende sotto la soglia*). Pesi: risposte 35, batteria e previsione 20, segnale dai vicini 15, rumore 10, errori e coda 10, riavvii 10; le parti senza dati non contano. Un ripetitore che adesso non risponde non supera 30.
+- **Punti critici della rete**: dai collegamenti noti (vicini dei ripetitori configurati, nodi sentiti direttamente, percorsi della rubrica e dei dispositivi seguiti) MeshWatch costruisce il grafo della rete e cerca i ripetitori senza i quali qualche nodo resta isolato dal gateway. Per ognuno: quanti e quali nodi, quanti percorsi passano da lì. Segnala anche i prefissi di chiave condivisi da più ripetitori, che rendono ambigui i percorsi. Vede solo i collegamenti noti: più ripetitori configurati, più è preciso.
+- **Previsione col meteo** per i ripetitori solari, dentro *Batteria dei ripetitori*: linea tratteggiata dei prossimi giorni, sole previsto giorno per giorno, minima prevista, giorni di autonomia senza sole. Vedi [Ripetitori solari e meteo](#ripetitori-solari-e-meteo).
 
 Da dove vengono i dati: la radio del gateway passa a MeshWatch ogni pacchetto che sente, anche quelli non destinati a lei, con SNR e RSSI (firmware companion 1.7 o più recente). Se il firmware non lo fa, lo storico dei nodi si ricava comunque dalla rubrica (senza SNR e senza pacchetti all'ora). Al primo avvio, e subito dopo ogni riavvio se lo storico è vuoto, i contatti già in rubrica entrano nello storico senza contare come nuovi: `/rete` e la pagina non restano vuote nell'attesa. I ripetitori si interrogano a parte, quindi i loro dati compaiono anche con lo storico dei nodi ancora vuoto. I contatori dei pacchetti restano in memoria e vengono scritti ogni 2 minuti, per non consumare la SD.
 
 Gli **avvisi su Telegram** sono spenti all'inizio: in **Gestione → Telegram → Avvisi nodi** si accende quello per i nodi nuovi e si sceglie se avvisare quando un nodo (solo i ripetitori o tutti) non si sente da più di N ore, e di nuovo quando torna. Nel riepilogo giornaliero c'è una riga con nodi attivi, advert, pacchetti, nuovi e spariti; il comando **/rete** (o il pulsante 📶 Rete) manda un riassunto completo quando serve.
+
+## Ripetitori solari e meteo
+
+Per i ripetitori con pannello solare la batteria dipende dal tempo: una settimana di nuvole può spegnerli anche se oggi sono carichi. MeshWatch lo prevede con l'irraggiamento solare di [Open-Meteo](https://open-meteo.com/) (gratuito, senza registrazione).
+
+- **Quali ripetitori**: quelli configurati in Gestione → Rete la cui tensione sale di giorno e scende di notte di almeno 0,08 V (mediana degli ultimi 14 giorni). Serve la posizione del ripetitore, presa dai suoi advert.
+- **Cosa impara**: da una sera all'altra la batteria cambia di *consumo + guadagno × sole*. Confrontando ogni giorno degli ultimi 21 con l'irraggiamento misurato in quella zona, MeshWatch ricava quanto consuma senza sole (mV al giorno) e quanto recupera per ogni kWh/m². Con meno di 5 giorni completi usa la variazione media.
+- **Cosa prevede**: la tensione dei prossimi 7 giorni con il sole previsto, la minima, il giorno in cui scenderebbe sotto la soglia `repeater_low_battery_v` e quanti giorni durerebbe senza sole. La batteria non sale oltre il massimo visto negli ultimi giorni (piena).
+- **Dove si vede**: scheda Statistiche → Batteria dei ripetitori; `/rete` (riga ☀️ con il sole dei prossimi giorni); `/grafico` del ripetitore su 7 o 30 giorni; Gestione → Rete → Ripetitori solari e meteo, con lo stato di ogni ripetitore.
+- **Avviso**: se la batteria scenderà sotto la soglia entro 3 giorni arriva un messaggio su Telegram con il grafico (al massimo ogni 2 giorni per ripetitore; non arriva se è già sotto la soglia, perché c'è già l'avviso di batteria bassa).
+- **Privacy e rete**: parte solo la posizione del ripetitore arrotondata a 0,1° (circa 10 km), al massimo ogni 3 ore per zona. Senza Internet si usa l'ultima previsione scaricata per un giorno, poi la previsione sparisce finché la rete torna. Si spegne del tutto da Gestione → Rete.
+
+È una stima: la regola è lineare, e batterie vecchie, freddo o pannelli sporchi la rendono meno precisa. Più giorni di storico ci sono, migliore è.
 
 ## Dashboard pubblica
 
@@ -801,6 +846,9 @@ La pagina usa un'API JSON sotto `/api/` (FastAPI). L'autenticazione è con il co
 | POST | `/api/network/neighbours` | admin | chiede subito i vicini ai ripetitori |
 | GET | `/api/stats?days=30` | viewer | statistiche della rete (scheda Statistiche) |
 | GET · PUT | `/api/alerts/nodes` | admin | avvisi per i nodi nuovi e spariti |
+| GET · PUT | `/api/alerts/charts` | admin | grafico sotto gli avvisi di Telegram |
+| GET · PUT | `/api/solar` | admin | previsione solare: impostazioni e stato di ogni ripetitore |
+| POST | `/api/solar/refresh` | admin | scarica subito il meteo dei ripetitori solari |
 | GET · PUT | `/api/publish` | admin | impostazioni della dashboard pubblica (il token non torna mai indietro) |
 | POST | `/api/publish/send` | admin | invia subito le statistiche al sito |
 | GET | `/api/publish/preview` | admin | i dati esatti che vengono inviati |
@@ -824,6 +872,8 @@ La pagina usa un'API JSON sotto `/api/` (FastAPI). L'autenticazione è con il co
 | DELETE | `/api/contacts/{key}?force=` | admin | rimuove un contatto |
 | POST | `/api/contacts/pending/{key}` | admin | aggiunge un nodo in attesa |
 | PUT | `/api/contacts/settings` | admin | aggiunta manuale dei contatti |
+| GET · PUT | `/api/contacts/cleanup` | admin | pulizia della rubrica: impostazioni e anteprima |
+| POST | `/api/contacts/cleanup/run` | admin | pulisce subito la rubrica (mai i preferiti) |
 | GET | `/api/system` | admin | stato del Raspberry |
 | POST | `/api/system/reboot` · `/api/system/poweroff` | admin | riavvio · spegnimento |
 | GET | `/api/update` | admin | stato dell'aggiornamento |
@@ -882,12 +932,16 @@ meshwatch/            pacchetto Python
   __main__.py         avvio (python -m meshwatch -c config.yaml), comando hashpw
   mesh.py             comunicazione con la radio (libreria meshcore)
   core.py             interrogazioni periodiche, avvisi, stato
-  netstats.py         statistiche della rete: storico dei nodi, pacchetti, disponibilità, batteria, collegamenti
+  netstats.py         statistiche della rete: storico dei nodi, pacchetti, disponibilità, batteria, collegamenti, salute
+  topology.py         punti critici della rete (grafo dei collegamenti noti, punti di articolazione)
+  solar.py            ripetitori solari: meteo da Open-Meteo e previsione della batteria
+  addressbook.py      pulizia della rubrica del gateway (non tocca i preferiti)
+  graphs.py           dati dei grafici per Telegram (/grafico e avvisi)
   publish.py          dashboard pubblica: riassunto delle sole statistiche inviato a un sito esterno
   db.py               SQLite: dispositivi, posizioni, ripetitori, utenti, impostazioni
   web.py              API FastAPI e pagina
   bot.py              bot Telegram
-  charts.py           mappa come immagine per Telegram (traccia, gateway, ripetitori)
+  charts.py           immagini per Telegram: mappa (traccia, gateway, ripetitori) e grafici nel tempo
   auth.py             login e sessioni
   system.py           stato del Raspberry, riavvio/spegnimento
   updater.py          aggiornamento dalla pagina (GitHub), con ripristino

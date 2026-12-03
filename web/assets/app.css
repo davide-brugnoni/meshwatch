@@ -415,3 +415,17 @@ table.st-table td.worst::before { content:'▲ '; font-size:10px; }
 .pub-sections { display:grid; grid-template-columns:repeat(auto-fill, minmax(240px, 1fr)); gap:6px 14px; width:100%; }
 .pub-sections label { flex-direction:row !important; align-items:center; gap:8px !important; text-transform:none !important; letter-spacing:normal !important; font-size:13.5px !important; color:var(--fg, inherit) !important; }
 #pub-newtoken { word-break:break-all; }
+
+/* salute dei ripetitori, punti critici, sole previsto */
+.st-health .track { height:8px; border-radius:4px; background:var(--line); margin:8px 0 6px; overflow:hidden; }
+.st-health .fill { height:100%; border-radius:4px; }
+.st-hparts { display:flex; flex-wrap:wrap; gap:4px 14px; font-size:12.5px; color:var(--mute); }
+.st-hparts b { font-weight:500; color:var(--ink); }
+.st-issues { margin:6px 0 0; padding-left:18px; font-size:13px; color:var(--mute); }
+.st-tag.good { color:var(--st-good, #0aac23); border-color:currentColor; }
+.st-tag.warn { color:var(--st-warn, #fbb315); border-color:currentColor; }
+.st-tag.crit { color:var(--st-crit, #dc3c3d); border-color:currentColor; }
+.st-sun { display:grid; grid-template-columns:repeat(7, 1fr); gap:4px; margin-top:6px; text-align:center; font-size:12px; color:var(--mute); }
+.st-sun div { border:1px solid var(--line); border-radius:6px; padding:4px 2px; display:flex; flex-direction:column; }
+.st-sun b { color:var(--ink); font-size:14px; }
+#solar-reps .info b { color:var(--ink); }
