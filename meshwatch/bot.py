@@ -12,7 +12,7 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton,
 from telegram.ext import (Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler,
                           filters)
 
-from . import __version__, charts, maintenance, system
+from . import __version__, charts, graphs, maintenance, system
 from .core import is_dangerous, maps_link, parse_hhmm
 from .firmware import parse_version
 
@@ -21,17 +21,20 @@ log = logging.getLogger("meshwatch.bot")
 BTN_POS, BTN_LAST, BTN_TRACK, BTN_NODES = "📍 Posizione ora", "🕓 Ultima posizione", "🧭 Traccia oggi", "📡 Nodi"
 BTN_MAP, BTN_FOLLOW, BTN_STATS = "🗺 Mappa", "👣 Segui 2 ore", "📊 Statistiche"
 BTN_REPORT, BTN_SYSTEM, BTN_NET = "📝 Riepilogo", "🖥 Sistema", "📶 Rete"
+BTN_CHART = "📈 Grafici"
 # "Traccia oggi" non è più sulla tastiera (la mappa la mostra meglio) ma il pulsante funziona
 # ancora per chi ha la tastiera vecchia; /traccia resta nel menu
 KEYBOARD = ReplyKeyboardMarkup(
     [[KeyboardButton(BTN_POS), KeyboardButton(BTN_LAST)],
      [KeyboardButton(BTN_MAP), KeyboardButton(BTN_FOLLOW)],
-     [KeyboardButton(BTN_STATS), KeyboardButton(BTN_REPORT)],
+     [KeyboardButton(BTN_STATS), KeyboardButton(BTN_CHART), KeyboardButton(BTN_REPORT)],
      [KeyboardButton(BTN_NODES), KeyboardButton(BTN_NET), KeyboardButton(BTN_SYSTEM)]],
     resize_keyboard=True)
-KEYBOARD_VERSION = "3"
-KEYBOARD_NEWS = ("🆕 Nuovo pulsante 📶 Rete (anche /rete): nodi attivi, nuovi e spariti, disponibilità e batteria "
-                 "dei ripetitori, collegamenti peggiorati. Grafici completi nella pagina, scheda Statistiche.")
+KEYBOARD_VERSION = "4"
+KEYBOARD_NEWS = ("🆕 Nuovo pulsante 📈 Grafici (anche /grafico): batteria, rumore, segnale e traffico di ripetitori, "
+                 "gateway, dispositivi e rete, come immagine, per 24 ore, 7 o 30 giorni. Gli avvisi di batteria "
+                 "bassa, ripetitore muto e sensori arrivano con il grafico delle ultime 48 ore. In 📶 Rete ci sono "
+                 "anche la salute dei ripetitori, i punti critici e, per i ripetitori solari, il sole previsto.")
 NODES_BUTTONS = InlineKeyboardMarkup([[InlineKeyboardButton("🔄 Interroga i ripetitori", callback_data="nodes:refresh")]])
 NO_PIL = ("Per la mappa serve la libreria Pillow: aggiorna MeshWatch dalla pagina "
           "(Gestione → Sistema → Aggiornamento programma) oppure installala con  venv/bin/pip install Pillow")
@@ -48,7 +51,8 @@ COMMANDS = [
     ("sensori", "ultimi valori dei sensori"),
     ("percorso", "ripetitori attraversati dall'ultima risposta"),
     ("nodi", "stato di dispositivi e ripetitori"),
-    ("rete", "statistiche della rete: nodi nuovi e spariti, ripetitori, collegamenti"),
+    ("rete", "statistiche della rete: salute dei ripetitori, punti critici, nodi nuovi e spariti"),
+    ("grafico", "grafici di ripetitori, gateway, dispositivi e rete: /grafico Rip-Monte 7"),
     ("aggiorna", "interroga subito i ripetitori"),
     ("sistema", "stato del Raspberry, della radio e del database"),
     ("riepilogo", "riepilogo della giornata; /riepilogo 21:00 ogni sera, /riepilogo no"),
@@ -251,6 +255,7 @@ class Bot:
         a.add_handler(CommandHandler("intervallo", self.interval))
         a.add_handler(CommandHandler("nodi", self.nodes))
         a.add_handler(CommandHandler("rete", self.network_cmd))
+        a.add_handler(CommandHandler(["grafico", "grafici"], self.chart_cmd))
         a.add_handler(CommandHandler("aggiorna", self.refresh_nodes))
         a.add_handler(CommandHandler("advert", self.advert))
         a.add_handler(CommandHandler(["aggiornamento", "versione"], self.update_cmd))
@@ -263,6 +268,7 @@ class Bot:
         a.add_handler(MessageHandler(filters.Text([BTN_TRACK]), lambda u, c: self.pick(u, "track")))
         a.add_handler(MessageHandler(filters.Text([BTN_NODES]), self.nodes))
         a.add_handler(MessageHandler(filters.Text([BTN_NET]), self.network_cmd))
+        a.add_handler(MessageHandler(filters.Text([BTN_CHART]), self.chart_cmd))
         a.add_handler(MessageHandler(filters.Text([BTN_MAP]), lambda u, c: self.pick(u, "map", "1")))
         a.add_handler(MessageHandler(filters.Text([BTN_FOLLOW]), lambda u, c: self.pick(u, "follow", "2")))
         a.add_handler(MessageHandler(filters.Text([BTN_STATS]), lambda u, c: self.pick(u, "stats", "1")))
@@ -373,14 +379,35 @@ class Bot:
                 return False
         return False
 
+    def alert_charts_on(self):
+        return self.core.db.get("tg_alert_charts", "1") == "1"
+
+    async def _alert_png(self, actions):
+        """Grafico delle ultime 48 ore per l'avviso, se ne chiede uno (azione "chart")."""
+        spec = next((a[1:] for a in actions or [] if a and a[0] == "chart"), None)
+        if not spec or not charts.available() or not self.alert_charts_on():
+            return None
+        try:
+            contacts = self.core.mesh.contacts() if self.core.mesh.connected else []
+            return await asyncio.to_thread(graphs.alert_chart, self.core, spec, None, contacts)
+        except Exception as e:   # senza grafico l'avviso parte lo stesso
+            log.warning("Grafico dell'avviso non disegnato: %s", e)
+            return None
+
     async def broadcast(self, text, actions=None):
         """Avvisi a tutte le chat autorizzate, in parallelo: una chat lenta o bloccata non
         ritarda né fa perdere l'avviso alle altre. Le azioni proposte (vedi Core.notify)
-        diventano pulsanti sotto il messaggio; quelle da admin solo nelle chat admin."""
+        diventano pulsanti sotto il messaggio; quelle da admin solo nelle chat admin.
+        Con un grafico (batteria, ripetitore muto, sensore) l'avviso arriva come foto con il testo."""
+        png = await self._alert_png(actions)
+
+        def send(chat):
+            kb = alert_buttons(actions, chat in self.admins)
+            if png and len(text) <= 1024:
+                return self.app.bot.send_photo(chat, png, caption=text, reply_markup=kb, read_timeout=60, write_timeout=60)
+            return self.app.bot.send_message(chat, text, disable_web_page_preview=True, reply_markup=kb)
         await asyncio.gather(*(
-            self._deliver(chat, "Avviso", lambda chat=chat: self.app.bot.send_message(
-                chat, text, disable_web_page_preview=True, reply_markup=alert_buttons(actions, chat in self.admins)),
-                6, lambda a: min(60, 10 * (a + 1)))
+            self._deliver(chat, "Avviso", lambda chat=chat: send(chat), 6, lambda a: min(60, 10 * (a + 1)))
             for chat in self.allowed))
 
     async def send_file(self, data, filename, caption=""):
@@ -1016,6 +1043,79 @@ class Bot:
         text = await asyncio.to_thread(self.core.netstats.telegram_text, contacts)
         await update.effective_message.reply_text(text, reply_markup=KEYBOARD)
 
+    # ---------- grafici (/grafico)
+    def chart_menu(self, days=1):
+        items = graphs.targets(self.core)
+        return _rows([_btn(label, f"g:{kind}:{days}:{ident}") for kind, ident, label in items], per_row=2)
+
+    @staticmethod
+    def chart_buttons(kind, ident, days):
+        periods = [_btn("📅 " + ("24 ore" if d == 1 else f"{d} giorni"), f"g:{kind}:{d}:{ident}")
+                   for d in PERIODS if d != days]
+        return InlineKeyboardMarkup([periods, [_btn("📈 Altri grafici", "g:menu:1:")]])
+
+    async def chart_cmd(self, update: Update, ctx):
+        if not self.ok(update):
+            return
+        msg = update.effective_message
+        if not charts.available():
+            await msg.reply_text(NO_PIL.replace("Per la mappa", "Per i grafici"))
+            return
+        args = list(ctx.args or []) if ctx else []
+        days = 1
+        if args and args[0].isdigit():
+            days = int(args.pop(0))
+        elif args and args[-1].isdigit():
+            days = int(args.pop())
+        days = max(1, min(days, 90))
+        name = " ".join(args)
+        if not name:
+            await msg.reply_text(f"📈 Di cosa vuoi il grafico? ({period_text(days)}; con /grafico nome 7 per una "
+                                 "settimana)", reply_markup=self.chart_menu(days))
+            return
+        hit = graphs.find(self.core, name)
+        if not hit:
+            await msg.reply_text(f"Non trovo \"{name}\". Scegli qui sotto:", reply_markup=self.chart_menu(days))
+            return
+        await self.send_chart(update.effective_chat, hit[0], hit[1], days)
+
+    def _chart_ident(self, kind, ident):
+        """Il pulsante tronca i nomi lunghi a 64 byte: si ritrova il ripetitore dall'inizio del nome."""
+        if kind == "r" and not self.core.db.repeater(ident):
+            return next((r["name"] for r in self.core.db.repeaters() if r["name"].startswith(ident)), None)
+        if kind == "t" and not (ident.isdigit() and self.core.db.tracker(int(ident))):
+            return None
+        return ident
+
+    async def send_chart(self, chat, kind, ident, days):
+        ident = self._chart_ident(kind, ident)
+        if ident is None:
+            await chat.send_message("Non più presente. /grafico per scegliere.")
+            return
+        await self._busy(chat)
+        contacts = self.core.mesh.contacts() if self.core.mesh.connected else []
+        try:
+            title, png = await asyncio.to_thread(graphs.render, self.core, kind, ident, days, None, contacts)
+        except Exception as e:
+            log.exception("Grafico non disegnato: %s", e)
+            await chat.send_message("❌ Grafico non disegnato: " + str(e))
+            return
+        kb = self.chart_buttons(kind, ident, days)
+        if not png:
+            await chat.send_message(f"{title}: nessun dato nelle {period_text(days)}.", reply_markup=kb)
+            return
+        caption = f"{title} – {period_text(days)}"
+        if kind == "r":
+            f = None
+            try:
+                f = self.core.solar.forecast(ident, None, contacts)
+            except Exception as e:
+                log.info("Previsione solare per il grafico: %s", e)
+            line = self.core.solar.text_line(f)
+            if line:
+                caption += "\n" + line
+        await self._photo(chat, png, caption, reply_markup=kb)
+
     async def refresh_nodes(self, update: Update, ctx):
         if not self.ok(update):
             return
@@ -1334,6 +1434,15 @@ class Bot:
             return
         if action == "stop":
             await self.stop_one(chat, int(rest))
+            return
+        if action == "g":   # grafici: anche per i viewer, solo lettura
+            kind, _, rest2 = rest.partition(":")
+            days, _, ident = rest2.partition(":")
+            days = max(1, min(int(days) if days.isdigit() else 1, 90))
+            if kind == "menu":
+                await chat.send_message("📈 Di cosa vuoi il grafico?", reply_markup=self.chart_menu(days))
+            elif kind in ("r", "g", "t", "n"):
+                await self.send_chart(chat, kind, ident, days)
             return
         if action in ("rep", "nodes", "updchk") and not admin:
             await chat.send_message(NOT_ADMIN)

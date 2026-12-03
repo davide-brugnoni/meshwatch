@@ -99,12 +99,13 @@ function barChart(items, { value, tip, xlab, h = 130, fmt = v => fmtN(v) }) {
   };
 }
 // linea nel tempo con mirino: pts = [[ts, valore]]
-function lineChart(pts, { color = '#338ced', h = 120, fmt = v => fmtN(v, 1), thr = null, thrLabel = '', label = '' }) {
+// dash: punti di una previsione, tratteggiati dopo l'ultimo valore misurato
+function lineChart(pts, { color = '#338ced', h = 120, fmt = v => fmtN(v, 1), thr = null, thrLabel = '', label = '', dash = null, dashColor = '#e76624' }) {
   return w => {
     if (pts.length < 2) return el('p', { className: 'muted', textContent: 'Pochi dati nel periodo.' });
     const padL = 44, padR = 6, padT = 8, padB = 18, pw = w - padL - padR, ph = h - padT - padB;
-    const t0 = pts[0][0], t1 = pts.at(-1)[0];
-    const vs = pts.map(p => p[1]).concat(thr != null ? [thr] : []);
+    const t0 = pts[0][0], t1 = Math.max(pts.at(-1)[0], dash && dash.length ? dash.at(-1)[0] : 0);
+    const vs = pts.map(p => p[1]).concat(thr != null ? [thr] : [], dash ? dash.map(p => p[1]) : []);
     let lo = Math.min(...vs), hi = Math.max(...vs);
     if (hi - lo < 1e-9) { lo -= 1; hi += 1; }
     const padV = (hi - lo) * 0.08; lo -= padV; hi += padV;
@@ -122,19 +123,26 @@ function lineChart(pts, { color = '#338ced', h = 120, fmt = v => fmtN(v, 1), thr
       sv('text', { x: w - padR, y: Y(thr) - 4, 'text-anchor': 'end' }, thrLabel));
     svg.append(sv('path', { d: pts.map(([t, v], i) => `${i ? 'L' : 'M'}${X(t).toFixed(1)},${Y(v).toFixed(1)}`).join(''),
       fill: 'none', stroke: color, 'stroke-width': 2, 'stroke-linejoin': 'round' }));
+    if (dash && dash.length) {
+      const d = [pts.at(-1)].concat(dash);
+      svg.append(sv('path', { d: d.map(([t, v], i) => `${i ? 'L' : 'M'}${X(t).toFixed(1)},${Y(v).toFixed(1)}`).join(''),
+        fill: 'none', stroke: dashColor, 'stroke-width': 2, 'stroke-dasharray': '5 4' }));
+      dash.forEach(([t, v]) => svg.append(sv('circle', { cx: X(t), cy: Y(v), r: 3, fill: '#171b1e', stroke: dashColor, 'stroke-width': 2 })));
+    }
     const cross = sv('line', { class: 'cross', y1: padT, y2: padT + ph, visibility: 'hidden' });
     const dotM = sv('circle', { r: 4, fill: color, stroke: '#171b1e', 'stroke-width': 2, visibility: 'hidden' });
     const hit = sv('rect', { class: 'hit', x: padL, y: padT, width: pw, height: ph });
     const near = e => {
       const r = svg.getBoundingClientRect(), x = e.clientX - r.left;
-      let best = pts[0];
-      for (const p of pts) if (Math.abs(X(p[0]) - x) < Math.abs(X(best[0]) - x)) best = p;
+      let best = all[0];
+      for (const p of all) if (Math.abs(X(p[0]) - x) < Math.abs(X(best[0]) - x)) best = p;
       cross.setAttribute('x1', X(best[0])); cross.setAttribute('x2', X(best[0]));
       dotM.setAttribute('cx', X(best[0])); dotM.setAttribute('cy', Y(best[1]));
       cross.setAttribute('visibility', 'visible'); dotM.setAttribute('visibility', 'visible');
       return best;
     };
-    const txt = p => [`${label}${fmt(p[1])}`, `${dayLab(p[0])} ${fmtHour(p[0])}`];
+    const all = dash && dash.length ? pts.concat(dash) : pts;
+    const txt = p => [`${label}${fmt(p[1])}`, `${dayLab(p[0])} ${fmtHour(p[0])}` + (p[0] > pts.at(-1)[0] ? ' · previsione' : '')];
     hit.addEventListener('pointerenter', e => showTip(e, txt(near(e))));
     hit.addEventListener('pointermove', e => showTip(e, txt(near(e))));
     hit.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') { hideTip(); cross.setAttribute('visibility', 'hidden'); dotM.setAttribute('visibility', 'hidden'); } });
@@ -367,11 +375,71 @@ function renderBattery(list) {
     if (b.solar) lines.push(`☀️ Probabilmente con pannello solare: sale e scende di ${fmtN(b.swing_mv / 1000, 2)} V al giorno; `
       + (b.trend === 'giù' ? 'di giorno non recupera tutto quello che consuma di notte.' : 'il bilancio giornaliero è in pari o positivo.'));
     else if (b.days_left === 0 && b.trend !== 'giù') lines.push(`Sotto la soglia di ${thr}.`);
+    const f = b.forecast;
+    let dash = null, sun = null;
+    if (f && f.error) lines.push(`☀️ Previsione col meteo: ${f.error}.`);
+    else if (f && f.days && f.days.length) {
+      dash = f.days.filter(x => x.volts != null).map(x => [new Date(x.day + 'T18:00').getTime() / 1000, x.volts]);
+      const how = f.basis === 'meteo' ? `consuma ${fmtN(-f.a_mv, 0)} mV al giorno senza sole e recupera ${fmtN(f.b_mv_kwh, 0)} mV per kWh/m² (imparato da ${f.fit_days} giorni)`
+        : 'con pochi giorni di storico si usa la variazione media';
+      if (f.min_v != null) lines.push(el('span', {}, '☀️ Col meteo previsto: minima ', el('strong', { textContent: fmtN(f.min_v, 2) + ' V' }),
+        f.below_day ? el('span', { className: 'st-delta down', textContent: ` · sotto la soglia ${stDay(f.below_day)}` }) : '',
+        f.autonomy_days != null ? ` · senza sole ~${fmtN(f.autonomy_days, 0)} giorni di autonomia` : ''));
+      lines.push(el('span', { className: 'muted' }, how));
+      sun = el('div', { className: 'st-sun' }, ...f.days.map(x => {
+        const c = el('div', {}, el('span', { textContent: WEEKDAYS[(new Date(x.day + 'T12:00').getDay() + 6) % 7] }),
+          el('b', { textContent: fmtN(x.irr_kwh, 1) }), el('small', { textContent: x.volts == null ? '' : fmtN(x.volts, 2) + ' V' }));
+        bindTip(c, () => [stDay(x.day), `sole ${fmtN(x.irr_kwh, 1)} kWh/m²` + (x.sun_h != null ? ` · ${fmtN(x.sun_h, 1)} ore di sole` : ''),
+          x.volts == null ? null : `batteria prevista ${fmtN(x.volts, 2)} V`].filter(Boolean));
+        return c;
+      }));
+    }
     return el('div', { className: 'st-rep' },
       el('div', { className: 'st-rep-head' }, el('b', {}, b.name), el('span', { className: 'st-pcts' }, el('strong', { textContent: b.volts == null ? '—' : fmtN(b.volts, 2) + ' V' }))),
       ...lines.map(l => el('p', { className: 'st-batt-line' }, l)),
-      chartBox(lineChart(b.points.map(([t, mv]) => [t, mv / 1000]), { color: '#0aac23', fmt: v => fmtN(v, 2), thr: b.threshold_v, thrLabel: 'soglia ' + thr, label: 'Batteria ' })));
+      chartBox(lineChart(b.points.map(([t, mv]) => [t, mv / 1000]), { color: '#0aac23', fmt: v => fmtN(v, 2), thr: b.threshold_v, thrLabel: 'soglia ' + thr, label: 'Batteria ', dash })),
+      sun);
   }));
+}
+
+const GRADE = { buono: ['good', '✓ buono'], attenzione: ['warn', '! da guardare'], critico: ['crit', '✕ da controllare'] };
+function renderHealth(list) {
+  const box = $('st-health');
+  if (!list || !list.length) { box.replaceChildren(el('p', { className: 'muted', textContent: 'Nessun ripetitore configurato: aggiungili in Gestione → Rete.' })); return; }
+  box.replaceChildren(...list.map(h => {
+    const [cls, label] = GRADE[h.grade] || ['none', 'nessun dato'];
+    const bar = el('div', { className: 'track' }, el('div', { className: 'fill' }));
+    bar.firstChild.style.width = (h.score || 0) + '%'; bar.firstChild.style.background = ST_COLORS[cls];
+    const parts = el('div', { className: 'st-hparts' }, ...h.parts.map(p => {
+      const c = el('span', {}, el('b', { textContent: p.label }), ' ', String(p.score));
+      bindTip(c, () => [p.label, p.value || '', `${p.score}/100`]);
+      return c;
+    }));
+    return el('div', { className: 'st-rep st-health' },
+      el('div', { className: 'st-rep-head' }, el('b', {}, h.name),
+        el('span', { className: 'st-state' }, el('strong', { textContent: h.score == null ? '—' : `${h.score}/100` }), ' ',
+          el('span', { className: 'st-tag ' + cls, textContent: label }))),
+      bar, parts,
+      h.issues.length ? el('ul', { className: 'st-issues' }, ...h.issues.map(i => el('li', { textContent: i }))) : null);
+  }));
+}
+
+function renderTopology(t) {
+  const box = $('st-topo');
+  if (!t) { box.replaceChildren(el('p', { className: 'muted', textContent: 'Non disponibile.' })); return; }
+  const out = [el('p', { className: 'st-batt-line' }, `Collegamenti noti: ${fmtN(t.links)} tra ${fmtN(t.nodes)} nodi raggiungibili (${fmtN(t.relays)} ripetitori).`)];
+  if (!t.critical.length) out.push(el('p', { className: 'st-batt-line' }, el('strong', { textContent: '✓ Nessun punto critico' }),
+    t.links ? ': ogni nodo noto ha almeno due strade verso il gateway, oppure ci arriva direttamente.' : ': ancora pochi collegamenti noti (vicini dei ripetitori e percorsi della rubrica).'));
+  else out.push(...t.critical.map(c => el('div', { className: 'st-rep' },
+    el('div', { className: 'st-rep-head' }, el('b', {}, c.name),
+      el('span', { className: 'st-state' }, el('strong', { textContent: `${c.isolates_n} nod${c.isolates_n === 1 ? 'o' : 'i'}` }), ' resterebbero isolati')),
+    el('p', { className: 'st-batt-line muted' }, c.isolates.slice(0, 20).join(', ') + (c.isolates.length > 20 ? ` e altri ${c.isolates.length - 20}` : '')),
+    c.routes_n ? el('p', { className: 'st-batt-line' }, `${c.routes_n} percorsi della rubrica passano da qui`) : null)));
+  if (t.busiest && t.busiest.length) out.push(el('p', { className: 'st-batt-line' }, 'Ripetitori più usati nei percorsi: ',
+    t.busiest.map(b => `${b.name} (${b.routes})`).join(', ')));
+  if (t.ambiguous && t.ambiguous.length) out.push(el('p', { className: 'note warn' },
+    `Prefissi condivisi da più ripetitori (percorsi ambigui): ${t.ambiguous.join(', ')}`));
+  box.replaceChildren(...out);
 }
 
 function renderLinks(list) {
@@ -405,6 +473,8 @@ function renderStats() {
   renderTrend(stats.trend);
   renderNodes();
   renderAvailability(stats.availability);
+  renderHealth(stats.health);
+  renderTopology(stats.topology);
   renderCompare(stats.compare);
   renderBattery(stats.battery);
   renderLinks(stats.links);

@@ -186,3 +186,244 @@ def _compose(got, missing, total, proj, ox, oy, width, height, tracks, markers):
     buf = io.BytesIO()
     img.convert("RGB").save(buf, "JPEG", quality=85, optimize=True)
     return buf.getvalue()
+
+
+# ---------------------------------------------------------------- grafici nel tempo
+# Colori delle serie (sempre nello stesso ordine) e inchiostri per testi e griglia: i testi
+# non prendono mai il colore della serie, che resta sul segno accanto.
+SERIES = ["#257de0", "#f47230", "#00b894", "#f2a600", "#6a4ce2", "#ee7fac"]
+TEXT2 = "#666666"
+GRID = "#e6e6e6"
+BASE = "#bdbdbd"
+CRIT = "#dc3c3d"
+FUTURE = "#f4f6f9"
+GAP_MIN_S = 3 * 3600
+
+
+def fmt_num(v, dec=1):
+    """Numero all'italiana: 3,92 · 1.250."""
+    if v is None:
+        return "—"
+    s = f"{v:,.{dec}f}"
+    return s.replace(",", "§").replace(".", ",").replace("§", ".")
+
+
+def _nice_step(span, n=4):
+    raw = span / max(1, n)
+    p = 10 ** math.floor(math.log10(raw)) if raw > 0 else 1
+    for f in (1, 2, 2.5, 5, 10):
+        if raw <= f * p:
+            return f * p
+    return 10 * p
+
+
+def _y_range(values, threshold=None, ymin=None, ymax=None, zero=False):
+    vs = [v for v in values if v is not None] + ([threshold] if threshold is not None else [])
+    if not vs:
+        return 0, 1, 0.25
+    lo, hi = min(vs), max(vs)
+    if zero:
+        lo = min(0, lo)
+    if ymin is not None:
+        lo = min(lo, ymin)
+    if ymax is not None:
+        hi = max(hi, ymax)
+    if hi - lo < 1e-9:
+        pad = abs(hi) * 0.05 or 1
+        lo, hi = lo - pad, hi + pad
+    step = _nice_step(hi - lo)
+    lo2 = math.floor(lo / step) * step
+    hi2 = math.ceil(hi / step) * step
+    if zero and lo >= 0:
+        lo2 = 0
+    return lo2, hi2, step
+
+
+def _segments(points, gap_s):
+    """La linea si interrompe dove mancano i dati (ripetitore muto, programma fermo)."""
+    seg, out = [], []
+    for p in points:
+        if seg and p[0] - seg[-1][0] > gap_s:
+            out.append(seg)
+            seg = []
+        seg.append(p)
+    if seg:
+        out.append(seg)
+    return out
+
+
+def _gap_for(points):
+    dts = sorted(b[0] - a[0] for a, b in zip(points, points[1:]) if b[0] > a[0])
+    if not dts:
+        return GAP_MIN_S
+    return max(GAP_MIN_S, dts[len(dts) // 2] * 3)
+
+
+def _x_ticks(t0, t1):
+    """Tacche dell'asse del tempo: ore entro due giorni, poi giorni."""
+    from datetime import datetime, timedelta
+    span = t1 - t0
+    out = []
+    if span <= 2.5 * 86400:
+        step_h = 3 if span <= 26 * 3600 else 6
+        d = datetime.fromtimestamp(t0).replace(minute=0, second=0, microsecond=0)
+        d += timedelta(hours=(step_h - d.hour % step_h) % step_h)
+        while d.timestamp() <= t1:
+            out.append((d.timestamp(), d.strftime("%d/%m") if d.hour == 0 else d.strftime("%H:%M"), d.hour == 0))
+            d += timedelta(hours=step_h)
+    else:
+        days = span / 86400
+        step_d = 1 if days <= 9 else 2 if days <= 16 else 5 if days <= 45 else 10
+        d = datetime.fromtimestamp(t0).replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+        while d.timestamp() <= t1:
+            if (d.toordinal() % step_d) == 0:
+                out.append((d.timestamp(), d.strftime("%d/%m"), True))
+            d += timedelta(days=1)
+    return out
+
+
+def time_chart(title, panels, t0, t1, subtitle="", now=None, width=1200):
+    """PNG con uno o più pannelli che condividono l'asse del tempo (mai due scale nello
+    stesso pannello: grandezze diverse vanno in pannelli diversi). Ritorna None senza Pillow.
+    panels: [{title, unit?, dec?, zero?, ymin?, ymax?, threshold?: (valore, testo), note?,
+              series: [{name, color?, points: [(ts, valore)], kind?: 'line'|'bar', step?, dashed?}]}]
+    now: se t1 è nel futuro (previsioni), la parte dopo "adesso" è ombreggiata."""
+    if not available():
+        return None
+    from PIL import Image, ImageDraw
+    head_h = 92 if subtitle else 64
+    ph, gap, foot = 230, 26, 44
+    height = head_h + len(panels) * (ph + gap) + foot
+    img = Image.new("RGB", (width, height), "#ffffff")
+    d = ImageDraw.Draw(img)
+    pad_l, pad_r = 86, 30
+    d.text((pad_l - 60, 18), safe_text(title), fill=INK, font=font(30))
+    if subtitle:
+        d.text((pad_l - 60, 58), safe_text(subtitle), fill=TEXT2, font=font(19))
+    t1 = max(t1, t0 + 60)
+    pw = width - pad_l - pad_r
+    X = lambda t: pad_l + (t - t0) / (t1 - t0) * pw   # noqa: E731
+    ticks = _x_ticks(t0, t1)
+    y = head_h
+    for p in panels:
+        series = [s for s in p.get("series", []) if s.get("points")]
+        top = y + 44                 # spazio per il titolo del pannello e la legenda
+        bottom = y + ph - 4
+        plot_h = bottom - top
+        ptitle = safe_text(p["title"] + (f" ({p['unit']})" if p.get("unit") else ""))
+        d.text((pad_l - 60, y + 4), ptitle, fill=INK, font=font(22))
+        if p.get("note"):
+            f = font(19)
+            note = safe_text(p["note"])
+            d.text((width - pad_r - _text_w(d, note, f), y + 7), note, fill=TEXT2, font=f)
+        # legenda (con almeno due serie): segno colorato e nome in inchiostro
+        if len(series) >= 2:
+            lx = pad_l - 60 + _text_w(d, ptitle, font(22)) + 28
+            for i, s in enumerate(series):
+                col = _rgb(s.get("color") or SERIES[i % len(SERIES)])
+                if s.get("dashed"):
+                    for k in range(3):
+                        d.line([(lx + k * 8, y + 19), (lx + k * 8 + 4, y + 19)], fill=col, width=4)
+                elif s.get("kind") == "bar":
+                    d.rectangle([lx, y + 12, lx + 16, y + 26], fill=col)
+                else:
+                    d.line([(lx, y + 19), (lx + 20, y + 19)], fill=col, width=4)
+                name = safe_text(s["name"])
+                d.text((lx + 26, y + 8), name, fill=TEXT2, font=font(18))
+                lx += 26 + _text_w(d, name, font(18)) + 24
+        if now is not None and now < t1:
+            d.rectangle([X(max(now, t0)), top, width - pad_r, bottom], fill=_rgb(FUTURE))
+        vals = [v for s in series for _, v in s["points"]]
+        thr = p.get("threshold")
+        lo, hi, step = _y_range(vals, thr[0] if thr else None, p.get("ymin"), p.get("ymax"),
+                                zero=p.get("zero") or any(s.get("kind") == "bar" for s in series))
+        if p.get("int") and step < 1:   # conteggi: solo numeri interi sull'asse
+            step, hi = 1, max(1, math.ceil(hi))
+        Y = lambda v: bottom - (v - lo) / (hi - lo) * plot_h   # noqa: E731
+        g = f"{step:g}"
+        dec_ax = len(g.split(".")[1]) if "." in g and "e" not in g else 0
+        f_ax = font(17)
+        v = lo
+        while v <= hi + step / 1000:
+            yy = Y(v)
+            d.line([(pad_l, yy), (width - pad_r, yy)], fill=_rgb(BASE if abs(v - lo) < 1e-9 else GRID), width=1)
+            lab = fmt_num(v, dec_ax)
+            d.text((pad_l - 10 - _text_w(d, lab, f_ax), yy - 10), lab, fill=TEXT2, font=f_ax)
+            v += step
+        for tx, _lab, strong in ticks:
+            d.line([(X(tx), top), (X(tx), bottom)], fill=_rgb(GRID if not strong else "#d6d6d6"), width=1)
+        if not series:
+            msg = safe_text(p.get("empty") or "Nessun dato nel periodo")
+            f = font(20)
+            d.text(((pad_l + width - pad_r - _text_w(d, msg, f)) / 2, (top + bottom) / 2 - 12), msg, fill=TEXT2, font=f)
+        for i, s in enumerate(series):
+            col = _rgb(s.get("color") or SERIES[i % len(SERIES)])
+            pts = sorted(s["points"])
+            if s.get("kind") == "bar":
+                # colonne affiancate: frac = parte della colonna occupata, offset = da dove parte
+                stp = s.get("step") or 3600
+                frac, off = s.get("frac", 1.0), s.get("offset", 0.0)
+                base = Y(max(lo, 0))
+                for t, val in pts:
+                    if val is None:
+                        continue
+                    xa = X(t + stp * off) + 1.5
+                    xb = X(t + stp * (off + frac)) - 1.5
+                    xa, xb = max(xa, pad_l + 1), min(xb, width - pad_r)   # niente fuori dall'area
+                    yt = Y(val)
+                    if xb - xa >= 1.5 and abs(base - yt) >= 1:
+                        r = min(4, (xb - xa) / 2, abs(base - yt) / 2)
+                        d.rounded_rectangle([xa, min(yt, base), xb, max(yt, base)], radius=r, fill=col)
+                continue
+            gap_s = s.get("gap_s") or _gap_for(pts)
+            for seg in _segments([q for q in pts if q[1] is not None], gap_s):
+                xy = [(X(t), Y(val)) for t, val in seg]
+                if len(xy) == 1:
+                    x0, y0 = xy[0]
+                    d.ellipse([x0 - 4, y0 - 4, x0 + 4, y0 + 4], fill=col)
+                elif s.get("dashed"):
+                    for (xa, ya), (xb, yb) in zip(xy, xy[1:]):
+                        n = max(1, int(math.hypot(xb - xa, yb - ya) / 12))
+                        for k in range(n):
+                            fa, fb = k / n, (k + 0.55) / n
+                            d.line([(xa + (xb - xa) * fa, ya + (yb - ya) * fa),
+                                    (xa + (xb - xa) * fb, ya + (yb - ya) * fb)], fill=col, width=3)
+                    for x0, y0 in xy:
+                        d.ellipse([x0 - 5, y0 - 5, x0 + 5, y0 + 5], fill=(255, 255, 255), outline=col, width=3)
+                else:
+                    d.line(xy, fill=col, width=3, joint="curve")
+            if s.get("mark_last") and pts:
+                x0, y0 = X(pts[-1][0]), Y(pts[-1][1])
+                d.ellipse([x0 - 6, y0 - 6, x0 + 6, y0 + 6], fill=col, outline=(255, 255, 255), width=2)
+        if thr:
+            yy = Y(thr[0])
+            x = pad_l
+            while x < width - pad_r:
+                d.line([(x, yy), (min(x + 10, width - pad_r), yy)], fill=_rgb(CRIT), width=2)
+                x += 18
+            lab = safe_text(thr[1])
+            f = font(17)
+            d.text((width - pad_r - _text_w(d, lab, f) - 4, yy - 24 if yy - 24 > top else yy + 4), lab,
+                   fill=_rgb(CRIT), font=f, stroke_width=3, stroke_fill=(255, 255, 255))
+        if now is not None and t0 < now < t1:
+            xn = X(now)
+            d.line([(xn, top), (xn, bottom)], fill=_rgb(TEXT2), width=2)
+            lab = "adesso"
+            d.text((xn - _text_w(d, lab, font(16)) / 2, top - 20), lab, fill=TEXT2, font=font(16))
+        y += ph + gap
+    # asse del tempo sotto l'ultimo pannello
+    f = font(17)
+    last = None
+    for tx, lab, strong in ticks:
+        x = X(tx)
+        w = _text_w(d, lab, f)
+        if last is not None and x - w / 2 < last + 8:
+            continue
+        d.text((x - w / 2, y - gap + 2), lab, fill=INK if strong else TEXT2, font=f)
+        last = x + w / 2
+    from datetime import datetime
+    stamp = safe_text(f"MeshWatch · {datetime.now().strftime('%d/%m/%Y %H:%M')}")
+    d.text((width - pad_r - _text_w(d, stamp, font(15)), height - 24), stamp, fill=TEXT2, font=font(15))
+    buf = io.BytesIO()
+    img.save(buf, "PNG", optimize=True)
+    return buf.getvalue()

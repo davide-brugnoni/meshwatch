@@ -508,6 +508,138 @@ class NetStats:
         out.sort(key=lambda x: (x["delta"] is None, x["delta"] if x["delta"] is not None else 0, -x["last_ts"]))
         return out
 
+    # ---------- salute dei ripetitori
+    HEALTH_WEIGHTS = {"avail": 35, "battery": 20, "links": 15, "noise": 10, "errors": 10, "reboots": 10}
+
+    @staticmethod
+    def _lin(v, bad, good):
+        """0 al valore cattivo, 100 a quello buono, lineare in mezzo."""
+        if v is None:
+            return None
+        f = (v - bad) / (good - bad)
+        return round(max(0.0, min(1.0, f)) * 100)
+
+    @staticmethod
+    def reboots(hist):
+        """Riavvii nello storico: l'uptime che torna indietro tra due letture."""
+        return sum(1 for a, b in zip(hist, hist[1:])
+                   if a.get("uptime") is not None and b.get("uptime") is not None and b["uptime"] < a["uptime"])
+
+    def forecast(self, name, now, contacts=()):
+        solar = getattr(self.core, "solar", None)
+        if not solar:
+            return None
+        try:
+            return solar.forecast(name, now, list(contacts) or None)
+        except Exception as e:
+            log.warning("Previsione solare di %s: %s", name, e)
+            return None
+
+    def health(self, now, contacts=(), avail=None, batt=None, compare=None, forecasts=None):
+        """Voto da 0 a 100 per ripetitore: disponibilità, batteria (con la previsione del
+        meteo se c'è), segnale con cui sente i vicini, rumore, errori e coda, riavvii.
+        Le parti senza dati non contano: il voto si calcola sulle altre."""
+        avail = {a["name"]: a for a in (avail if avail is not None else self.availability(now))}
+        batt = {b["name"]: b for b in (batt if batt is not None else self.battery(now))}
+        cmp_rows = {r["name"]: r for r in (compare if compare is not None else self.compare(now)) if r["kind"] == "ripetitore"}
+        nb_snr = {}
+        for r in self.db.neighbours():
+            if r["snr"] is not None:
+                nb_snr.setdefault(r["repeater"], []).append(r["snr"])
+        out = []
+        for rep in self.db.repeaters():
+            name = rep["name"]
+            a, b, c = avail.get(name) or {}, batt.get(name) or {}, cmp_rows.get(name) or {}
+            f = (forecasts or {}).get(name) if forecasts is not None else self.forecast(name, now, contacts)
+            parts, issues = [], []
+
+            def add(key, label, score, value):
+                if score is not None:
+                    parts.append({"key": key, "label": label, "score": score, "value": value})
+
+            pct = a.get("pct_7d")
+            add("avail", "Disponibilità", round(pct) if pct is not None else None,
+                f"{pct:.0f}% in 7 giorni" if pct is not None else None)
+            if pct is not None and pct < 95:
+                issues.append(f"risponde solo al {pct:.0f}% delle richieste")
+            if b.get("volts"):
+                dl = b.get("days_left")
+                sc = 0 if dl == 0 else 30 if dl is not None and dl < 7 else 60 if dl is not None and dl < 30 \
+                    else 80 if b.get("trend") == "giù" else 100
+                val = f"{b['volts']:.2f} V"
+                if f and not f.get("error") and f.get("below_day"):
+                    sc = min(sc, 40)
+                    issues.append(f"col meteo previsto scende sotto la soglia ({f['min_v']:.2f} V)")
+                if dl == 0:
+                    issues.append("batteria sotto la soglia")
+                elif dl is not None and dl < 30:
+                    issues.append(f"batteria alla soglia tra ~{dl:.0f} giorni")
+                add("battery", "Batteria", sc, val)
+            snrs = nb_snr.get(name)
+            if snrs:
+                avg = sum(snrs) / len(snrs)
+                add("links", "Segnale dai vicini", self._lin(avg, -12, 6), f"SNR medio {avg:.1f} dB, {len(snrs)} vicini")
+                if avg < -5:
+                    issues.append(f"sente male i vicini (SNR medio {avg:.1f} dB)")
+            elif c.get("snr") is not None:
+                add("links", "Segnale", self._lin(c["snr"], -12, 6), f"SNR {c['snr']:.1f} dB")
+            if c.get("noise") is not None:
+                add("noise", "Rumore", self._lin(c["noise"], -92, -115), f"{c['noise']:.0f} dBm")
+                if c["noise"] > -100:
+                    issues.append(f"rumore di fondo alto ({c['noise']:.0f} dBm): possibile interferenza")
+            if c.get("errors_h") is not None and c.get("rx_h"):
+                ep = c["errors_h"] / (c["rx_h"] + c["errors_h"]) * 100
+                sc = self._lin(ep, 10, 0)
+                if c.get("queue_max") and c["queue_max"] >= 8:
+                    sc = min(sc, 50)
+                    issues.append(f"coda di trasmissione fino a {c['queue_max']}")
+                add("errors", "Errori di ricezione", sc, f"{ep:.1f}% dei pacchetti")
+                if ep >= 5:
+                    issues.append(f"{ep:.0f}% di pacchetti ricevuti con errori")
+            hist = self.db.repeater_history(name, now - 7 * DAY)
+            if len(hist) >= 2:
+                n = self.reboots(hist)
+                add("reboots", "Riavvii", {0: 100, 1: 70, 2: 40}.get(n, 0),
+                    "nessuno in 7 giorni" if not n else f"{n} in 7 giorni")
+                if n:
+                    issues.append(f"riavviato {n} volt{'a' if n == 1 else 'e'} in 7 giorni"
+                                  + (" (cali di tensione?)" if b.get("solar") or (b.get("volts") or 9) < 3.6 else ""))
+            if not parts:
+                out.append({"name": name, "score": None, "grade": None, "parts": [], "issues": ["nessun dato ancora"]})
+                continue
+            w = sum(self.HEALTH_WEIGHTS[p["key"]] for p in parts)
+            score = round(sum(p["score"] * self.HEALTH_WEIGHTS[p["key"]] for p in parts) / w)
+            if a and not a.get("online") and a.get("polls_30d"):
+                score = min(score, 30)
+                issues.insert(0, "adesso non risponde")
+            grade = "buono" if score >= 80 else "attenzione" if score >= 60 else "critico"
+            out.append({"name": name, "score": score, "grade": grade, "parts": parts, "issues": issues})
+        out.sort(key=lambda x: (x["score"] is None, x["score"] if x["score"] is not None else 0))
+        return out
+
+    # ---------- punti critici della rete
+    def topology(self, now, contacts=()):
+        from . import topology
+        known = {}
+        for r in self.db._all("SELECT key, name, type, last_seen FROM nodes"):
+            known[r["key"]] = {"key": r["key"], "name": r["name"], "type": r["type"], "last": r["last_seen"]}
+        for c in contacts:
+            k = (c.get("public_key") or "").lower()
+            if k:
+                cur = known.get(k) or {"key": k, "last": 0}
+                known[k] = {**cur, "name": c.get("name") or cur.get("name"), "type": c.get("type") or cur.get("type"),
+                            "last": max(cur.get("last") or 0, c.get("last_advert") or 0)}
+        direct = [r["key"] for r in self.db._all(
+            "SELECT DISTINCT key FROM node_adverts WHERE hops=0 AND ts >= ?", (now - 7 * DAY,))]
+        routes = []
+        for t in self.db.trackers():
+            r = self.db.last_route(t["id"])
+            if r and r.get("path") and r.get("hops") and r["hops"] > 0:
+                routes.append((t["label"], r["path"]))
+        g, usage, amb = topology.build(list(known.values()), self.db.neighbours(), list(contacts),
+                                       self._gateway_key(), direct, routes)
+        return topology.summary(g, usage, amb)
+
     def _seed_if_empty(self, contacts):
         """Storico vuoto (appena installato o subito dopo un riavvio, prima che il ciclo legga la
         rubrica): i contatti già in mano entrano subito, così /rete e la pagina non dicono «nessun nodo»."""
@@ -545,14 +677,22 @@ class NetStats:
             active = sorted((n for n in nodes if n["adverts_7d"]), key=lambda n: -n["adverts_7d"])
             if active:
                 lines.append("🏆 Più attivi (7 giorni): " + ", ".join(f"{label(n)} {n['adverts_7d']}" for n in active[:3]))
-        avail = {a["name"]: a for a in self.availability(now)}
-        batt = {b["name"]: b for b in self.battery(now)}
+        avail_l, batt_l = self.availability(now), self.battery(now)
+        avail = {a["name"]: a for a in avail_l}
+        batt = {b["name"]: b for b in batt_l}
+        forecasts = {name: self.forecast(name, now, contacts) for name in avail}
+        health = {h["name"]: h for h in self.health(now, contacts, avail_l, batt_l, None, forecasts)}
         if avail:
-            lines.append("\n📡 Ripetitori (risposte negli ultimi 7 giorni · batteria)")
+            lines.append("\n📡 Ripetitori (salute · risposte negli ultimi 7 giorni · batteria)")
         for name, a in avail.items():
             b = batt.get(name) or {}
+            h = health.get(name) or {}
             head = "🟢" if a["online"] else "🔴" if a["polls_30d"] else "⚪"
-            parts = [f"risponde {a['pct_7d']:.0f}%" if a["pct_7d"] is not None else "nessun dato"]
+            parts = []
+            if h.get("score") is not None:
+                parts.append(f"{'💚' if h['grade'] == 'buono' else '🟡' if h['grade'] == 'attenzione' else '❗'} "
+                             f"{h['score']}/100")
+            parts.append(f"risponde {a['pct_7d']:.0f}%" if a["pct_7d"] is not None else "nessun dato")
             if b.get("volts"):
                 v = f"🔋 {b['volts']:.2f} V"
                 if b.get("trend") == "giù":
@@ -574,6 +714,22 @@ class NetStats:
                 h = (now - a["offline_since"]) / 3600
                 parts.append(f"non risponde da {h / 24:.0f} giorni" if h >= 48 else f"non risponde da {max(1, round(h))} ore")
             lines.append(f"{head} {name} · " + " · ".join(parts))
+            sol = self.core.solar.text_line(forecasts.get(name)) if getattr(self.core, "solar", None) else None
+            if sol:
+                lines.append(f"   {sol}")
+            todo = [i for i in h.get("issues", []) if i != "nessun dato ancora"][:2]
+            if todo and h.get("grade") != "buono":
+                lines.append("   ↳ " + "; ".join(todo))
+        try:
+            topo = self.topology(now, contacts)
+        except Exception as e:
+            log.warning("Punti critici per Telegram: %s", e)
+            topo = None
+        if topo and topo["critical"]:
+            lines.append("\n🧩 Punti critici (se cadono, restano isolati)")
+            for x in topo["critical"][:4]:
+                who = ", ".join(x["isolates"][:5]) + (f" (+{x['isolates_n'] - 5})" if x["isolates_n"] > 5 else "")
+                lines.append(f"{x['name']}: {x['isolates_n']} nod{'o' if x['isolates_n'] == 1 else 'i'} – {who}")
         worse = [x for x in self.links(now, contacts) if x["delta"] is not None and x["delta"] <= -1][:5]
         if worse:
             lines.append("\n⚠️ Collegamenti peggiorati (rispetto alla settimana prima)")
@@ -586,7 +742,17 @@ class NetStats:
         self._seed_if_empty(contacts)
         now = int(time.time())
         days = max(7, min(int(days), 90))
+        avail, batt, cmp_rows = self.availability(now), self.battery(now), self.compare(now)
+        forecasts = {b["name"]: self.forecast(b["name"], now, contacts) for b in batt}
+        for b in batt:
+            b["forecast"] = forecasts.get(b["name"])
+        try:
+            topo = self.topology(now, contacts)
+        except Exception as e:
+            log.exception("Punti critici della rete: %s", e)
+            topo = None
         return {"generated": now, "days": days, "summary": self.summary(now), "nodes": self.nodes(now),
-                "trend": self.trend(now, days), "availability": self.availability(now),
-                "battery": self.battery(now), "compare": self.compare(now), "links": self.links(now, contacts),
+                "trend": self.trend(now, days), "availability": avail,
+                "battery": batt, "compare": cmp_rows, "links": self.links(now, contacts),
+                "health": self.health(now, contacts, avail, batt, cmp_rows, forecasts), "topology": topo,
                 "alerts": self.alert_settings()}

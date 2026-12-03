@@ -120,6 +120,10 @@ class Core:
         mesh.on_rx = self.netstats.record_rx
         from .publish import Publisher
         self.publisher = Publisher(self)        # statistiche verso la dashboard pubblica (Gestione → Dashboard)
+        from .solar import Solar
+        self.solar = Solar(self)                # ripetitori solari: previsione della batteria col meteo
+        from .addressbook import AddressBook
+        self.addressbook = AddressBook(self)    # pulizia della rubrica del gateway (non tocca i preferiti)
         mesh.on_advert = self.on_advert
         mesh.wants_advert = lambda name: any(t["contact"] == name for t in self.db.trackers())
         # dopo un riavvio: i tracker che non rispondevano restano nel recupero rapido
@@ -161,7 +165,9 @@ class Core:
     async def notify(self, text, actions=None):
         """actions: azioni proposte con l'avviso, che Telegram mostra come pulsanti. Tuple
         ("pos"|"last"|"pause"|"sens", id_dispositivo), ("interval", id, minuti), ("rep", nome
-        del ripetitore), ("upd",) per installare la nuova versione (solo chat admin)."""
+        del ripetitore), ("upd",) per installare la nuova versione (solo chat admin).
+        ("chart", ...) non è un pulsante: Telegram manda l'avviso con il grafico delle ultime
+        48 ore (vedi graphs.alert_chart)."""
         for n in self.notifiers:
             try:
                 await n(text, actions or [])
@@ -390,7 +396,8 @@ class Core:
         if lim and res["batt_v"] is not None:
             await self._battery_alert(("t", t["id"]), res["batt_v"], lim,
                                       f"🔋 Batteria bassa su {t['label']}: {res['batt_v']:.2f} V",
-                                      [("pause", t["id"])] + ([("interval", t["id"], 60)] if t["interval_min"] < 60 else []))
+                                      [("pause", t["id"])] + ([("interval", t["id"], 60)] if t["interval_min"] < 60 else [])
+                                      + [("chart", "trk", t["id"])])
 
     async def _sensor_alerts(self, t, sensors):
         """Soglie impostate dalla pagina: un avviso quando il valore supera la soglia, uno
@@ -408,7 +415,7 @@ class Core:
             if out and key not in f:
                 f.add(key)
                 await self.notify(f"🌡️ {t['label']}: {what} {fmt_sensor(r['type'], r['channel'], v)} ({limit})",
-                                  [("sens", t["id"])])
+                                  [("sens", t["id"]), ("chart", "sens", t["id"], r["type"], r["channel"], r["value"])])
             elif not out and key in f:
                 f.discard(key)
                 await self.notify(f"✅ {t['label']}: {what} di nuovo nella norma ({fmt_sensor(r['type'], r['channel'], v)})")
@@ -534,7 +541,8 @@ class Core:
             last, good = self.db.repeater_latest(name)
             if good and time.time() - good["ts"] > 3 * 3600 and "offline" not in f:
                 f.add("offline")
-                await self.notify(f"📡 Il ripetitore {name} non risponde da più di 3 ore.", [("rep", name)])
+                await self.notify(f"📡 Il ripetitore {name} non risponde da più di 3 ore.",
+                                  [("rep", name), ("chart", "rep", name)])
             return
         if "offline" in f:
             f.discard("offline")
@@ -542,7 +550,8 @@ class Core:
         lim = self.cfg.get("repeater_low_battery_v")
         v = (st.get("bat") or 0) / 1000
         if lim and v:
-            await self._battery_alert(("r", name), v, lim, f"🔋 Batteria bassa sul ripetitore {name}: {v:.2f} V")
+            await self._battery_alert(("r", name), v, lim, f"🔋 Batteria bassa sul ripetitore {name}: {v:.2f} V",
+                                      [("chart", "rep", name)])
 
     # ---------- terminale
     async def run_cli(self, name, cmd, user):

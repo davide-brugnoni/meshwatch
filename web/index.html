@@ -134,6 +134,20 @@
   </section>
 
   <section class="card wide">
+    <h2>Salute dei ripetitori</h2>
+    <div id="st-health"></div>
+    <details class="help"><summary>Come si calcola</summary><p>Un voto da 0 a 100 che mette insieme: risposte negli ultimi 7 giorni (peso 35), batteria e sua previsione, anche col meteo per i ripetitori solari (20), segnale con cui il ripetitore sente i vicini (15), rumore di fondo (10), errori di ricezione e coda di trasmissione (10), riavvii negli ultimi 7 giorni (10). Le parti senza dati non contano. Sopra 80 va bene, da 60 a 80 c'è qualcosa da guardare, sotto 60 è da controllare. Un ripetitore che adesso non risponde non supera 30.
+      Molti riavvii su un ripetitore solare o con la batteria bassa fanno pensare a cali di tensione; rumore alto a un'interferenza vicina.</p></details>
+  </section>
+
+  <section class="card wide">
+    <h2>Punti critici della rete</h2>
+    <div id="st-topo"></div>
+    <details class="help"><summary>Come funziona</summary><p>Con i collegamenti che MeshWatch conosce (vicini dei ripetitori configurati, nodi sentiti direttamente dal gateway, percorsi salvati nella rubrica e quelli dei dispositivi seguiti) si cerca quali ripetitori, se si spengono, lasciano altri nodi senza strada verso il gateway. Sono i posti dove conviene un ripetitore in più o una batteria più grande.
+      Il calcolo vede solo i collegamenti noti: se due ripetitori si sentono ma nessuno dei due è configurato qui, quel collegamento manca e il risultato è prudente. Configurare più ripetitori in Gestione → Rete lo rende più preciso. Con i prefissi da un byte due ripetitori possono avere lo stesso inizio di chiave: sono elencati qui sotto, perché rendono i percorsi ambigui.</p></details>
+  </section>
+
+  <section class="card wide">
     <h2>Confronto tra ripetitori (24 ore)</h2>
     <div class="st-table-wrap" id="st-compare"></div>
     <details class="help"><summary>Come si legge</summary><p>Valori medi delle ultime 24 ore. Il valore peggiore di ogni colonna è segnato con ▲: rumore alto, SNR o RSSI bassi, molti duplicati o errori, airtime alto (il ripetitore è carico) o coda di trasmissione piena. Clic sull'intestazione per ordinare.</p></details>
@@ -143,7 +157,8 @@
     <h2>Batteria dei ripetitori</h2>
     <div id="st-batt"></div>
     <details class="help"><summary>Come funziona</summary><p>Dalla tensione degli ultimi 7 giorni si calcola quanto scende (o sale) al giorno e quando arriverà alla soglia (<span class="mono">repeater_low_battery_v</span> del config, 3,4 V se non c'è). È una stima: le batterie al litio scendono più in fretta verso la fine.
-      Se la tensione sale e scende di almeno 0,1 V ogni giorno il ripetitore ha probabilmente un pannello solare: il bilancio giornaliero dice se di giorno ricarica più di quanto consuma di notte.</p></details>
+      Se la tensione sale e scende di almeno 0,1 V ogni giorno il ripetitore ha probabilmente un pannello solare: il bilancio giornaliero dice se di giorno ricarica più di quanto consuma di notte.
+      Per i ripetitori solari, con la previsione attiva (Gestione → Rete → Ripetitori solari e meteo), MeshWatch impara quanto si ricarica la batteria per ogni kWh/m² di sole e, con l'irraggiamento previsto da Open-Meteo, stima la tensione dei prossimi giorni (linea tratteggiata).</p></details>
   </section>
 
   <section class="card">
@@ -230,6 +245,17 @@
     <details class="help"><summary>Come funziona</summary><p>Con la password admin funzionano statistiche e terminale; con quella guest solo le statistiche.</p></details>
   </section>
 <section class="card">
+    <h2>Ripetitori solari e meteo</h2>
+    <form class="edit" id="form-solar">
+      <label class="switch"><input type="checkbox" name="enabled"> <span>Previsione della batteria col meteo <small>irraggiamento previsto da Open-Meteo per la zona del ripetitore</small></span></label>
+      <label class="switch"><input type="checkbox" name="alerts"> <span>Avviso su Telegram <small>se col meteo previsto la batteria scenderà sotto la soglia entro 3 giorni</small></span></label>
+      <div class="formacts"><button class="primary">Salva</button><button type="button" id="solar-refresh">Scarica il meteo ora</button></div>
+    </form>
+    <div class="list" id="solar-reps"></div>
+    <details class="help"><summary>Come funziona</summary><p>Un ripetitore è "solare" se la sua tensione sale di giorno e scende di notte (almeno 0,08 V). Per questi MeshWatch confronta, giorno per giorno, quanto è cambiata la batteria da una sera all'altra con il sole di quel giorno nella sua zona, e ne ricava quanto consuma senza sole e quanto recupera per ogni kWh/m². Con il sole previsto per la settimana stima la tensione dei prossimi giorni.
+      Serve la posizione del ripetitore (dai suoi advert) e qualche giorno di storico: con meno di 5 giorni completi usa la variazione media. Il meteo si scarica ogni 3 ore; parte solo la posizione arrotondata a 0,1° (circa 10 km). Senza Internet resta l'ultima previsione per un giorno.</p></details>
+  </section>
+<section class="card">
     <h2>Gateway (radio collegata al Raspberry)</h2>
     <div id="gw-info" class="grid stats mono"><p class="muted">Caricamento…</p></div>
     <div id="gw-chart"></div>
@@ -300,8 +326,17 @@
       <div class="list" id="ctc-pending"></div>
     </div>
     <div class="list" id="ctc-list" style="margin-top:8px"><p class="muted">Caricamento…</p></div>
+    <h3>Pulizia della rubrica</h3>
+    <form class="edit" id="form-clean">
+      <label class="switch"><input type="checkbox" name="enabled"> <span>Pulizia automatica ogni notte <small>dalle 4, una volta al giorno, con un messaggio su Telegram</small></span></label>
+      <label>Togli i contatti non sentiti da (giorni) <input type="number" name="days" min="7" max="365" value="30" required></label>
+      <label class="switch"><input type="checkbox" name="relays"> <span>Anche ripetitori e room server <small>di solito conviene tenerli: danno il nome ai percorsi</small></span></label>
+      <div class="formacts"><button class="primary">Salva</button><button type="button" id="clean-run" class="danger">Pulisci ora</button></div>
+    </form>
+    <p class="note" id="clean-preview"></p>
     <details class="help"><summary>Come funziona</summary><p>Preferito: per i dispositivi da seguire, il gateway deve essere tra i preferiti <em>del dispositivo</em>; qui imposti i preferiti del gateway.
-      "Azzera percorso" fa ripartire la ricerca del percorso (utile se un nodo non risponde più dopo che è cambiato un ripetitore). La rubrica della radio gateway ha un limite di contatti: rimuovi quelli che non servono.</p></details>
+      "Azzera percorso" fa ripartire la ricerca del percorso (utile se un nodo non risponde più dopo che è cambiato un ripetitore). La rubrica della radio gateway ha un limite di contatti: rimuovi quelli che non servono.</p>
+      <p>Pulizia: toglie i contatti che non si sentono da più dei giorni scelti. Non tocca mai i <b>preferiti</b>, i contatti usati dai dispositivi seguiti e dai ripetitori configurati, né quelli di cui non si sa quando sono stati sentiti. "Ultima volta" è la più recente tra l'advert ricevuto dal gateway e l'ora scritta nell'advert. Un contatto tolto rientra da solo al suo prossimo advert (con l'aggiunta manuale attiva, finisce tra quelli in attesa).</p></details>
   </section>
   </div>
 
@@ -335,6 +370,11 @@
       I ripetitori configurati in Gestione → Rete hanno già il loro avviso ("non risponde da più di 3 ore"). Le statistiche sono nella scheda Statistiche.</p></details>
   </section>
   <section class="card">
+    <h2>Grafici negli avvisi</h2>
+    <label class="switch"><input type="checkbox" id="tg-charts"> <span>Avvisi con il grafico delle ultime 48 ore <small>batteria bassa, ripetitore muto, soglie dei sensori, previsione solare</small></span></label>
+    <details class="help"><summary>Come funziona</summary><p>L'avviso arriva come immagine con il testo sotto, così si vede subito se la batteria è calata piano o di colpo, o da quando il ripetitore non risponde. I pulsanti restano. Senza Pillow o senza dati arriva solo il testo. Tutti i grafici si chiedono al bot con <span class="mono">/grafico</span> o il pulsante 📈 Grafici.</p></details>
+  </section>
+  <section class="card">
     <h2>Backup su Telegram</h2>
     <form class="edit" id="form-tgb">
       <label class="switch"><input type="checkbox" name="backup_telegram"> Backup settimanale alle chat admin</label>
@@ -362,7 +402,8 @@
       <div><b>📝 Riepilogo</b><span>la giornata in un messaggio</span></div>
       <div><b>📡 Nodi</b><span>stato di dispositivi e ripetitori · <span class="mono">/aggiorna</span> li interroga subito (chat admin)</span></div>
       <div><b>🖥 Sistema</b><span>Raspberry, radio e database</span></div>
-      <div><b>📶 Rete</b><span>nodi nuovi e spariti, ripetitori, collegamenti · <span class="mono">/rete</span></span></div>
+      <div><b>📶 Rete</b><span>salute dei ripetitori, punti critici, sole previsto, nodi nuovi e spariti · <span class="mono">/rete</span></span></div>
+      <div><b>📈 Grafici</b><span>ripetitori, gateway, dispositivi e rete come immagine · <span class="mono">/grafico Rip-Monte 7</span></span></div>
       <div><b>/terminale</b><span>comandi CLI ai ripetitori (chat admin)</span></div>
       <div><b>/firmware</b><span>versioni del firmware, aggiorna il gateway (chat admin)</span></div>
       <div><b>/aggiornamento</b><span>nuova versione di MeshWatch: controlla e installa (chat admin)</span></div>

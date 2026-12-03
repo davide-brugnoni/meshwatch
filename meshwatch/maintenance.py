@@ -36,8 +36,9 @@ SETTINGS_VERSION = 1
 # impostazioni che sono stato del programma, non scelte: non vanno nel backup della configurazione
 STATE_KEYS = {"seeded", "session_secret", "backup_error_day", "tg_live", "tg_report_last", "tg_report_prev",
               "tg_keyboard_chats", "nodes_since", "update_notified", "update_rollback_notified",
-              "fw_notified_gw", "gw_fw_model", "interval_min", "paused"}
-STATE_PREFIXES = ("last_", "fw_checked:", "rep_fw:", "fw_notified")
+              "fw_notified_gw", "gw_fw_model", "interval_min", "paused",
+              "solar_cache", "ab_clean_last_ts", "ab_clean_last_n", "ab_clean_day"}
+STATE_PREFIXES = ("last_", "fw_checked:", "rep_fw:", "fw_notified", "solar_alert_ts:")
 TRACKER_COLS = ("id", "contact", "label", "interval_min", "active_hours", "offline_alert_min",
                 "low_battery_v", "paused", "color", "moving_interval_min")
 
