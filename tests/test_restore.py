@@ -315,14 +315,14 @@ def bot_backup():
           "backup settimanale della configurazione attivato dal bot")
     asyncio.run(bot.on_button(SimpleNamespace(callback_query=Q(admin, 1, "bk:week:off")), Ctx()))
     check(not maintenance.settings(db)["backup_telegram"], "backup settimanale spento dal bot")
-    orig = botmod.TG_MAX_FILE
-    botmod.TG_MAX_FILE = 10
+    check(bot.max_file == botmod.TG_MAX_FILE, "limite dei file di Telegram")
+    bot.max_file = 10
     try:
         n = len(docs)
         asyncio.run(bot.backup_cmd(FakeUpdate(admin), Ctx("dati")))
         check(len(docs) == n and "50 MB" in admin.sent[-1], "backup troppo grande per Telegram: lo dice")
     finally:
-        botmod.TG_MAX_FILE = orig
+        bot.max_file = botmod.TG_MAX_FILE
     acts = [x["action"] for x in db.audit()]
     check("backup inviato su Telegram" in acts, "nel registro attività")
 
