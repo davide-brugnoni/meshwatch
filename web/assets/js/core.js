@@ -32,7 +32,7 @@ export const swatch = c => { const s = el('span', { className: 'swatch', ariaHid
 const MAX_TOASTS = 3;
 export function toast(msg, err, opts = {}) {
   const box = $('toast');
-  const t = el('div', { className: 'toast' + (err ? ' err' : ''), role: err ? 'alert' : 'status' }, el('span', { className: 'msg', textContent: msg }));
+  const t = el('div', { className: 'toast' + (err ? ' err' : ''), role: err ? 'alert' : 'status' }, el('span', { className: 'tmsg', textContent: msg }));
   let timer = null;
   const close = () => { clearTimeout(timer); t.remove(); };
   if (opts.undo) {

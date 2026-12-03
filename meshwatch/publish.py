@@ -132,8 +132,8 @@ def build(core, now=None):
                       "adverts_7d": n["adverts_7d"], "hops": n["hops"], "snr": n["snr"],
                       "pos": snap(n.get("lat"), n.get("lon"), st["grid_m"]) if typ in WITH_POSITION and "map" in on else None})
 
-    availability = [{k: a[k] for k in ("name", "pct_24h", "pct_7d", "pct_30d", "polls_30d", "online", "last_ok",
-                                       "offline_since", "days", "hours")} for a in ns.availability(now)]
+    availability = [{k: a[k] for k in ("name", "pct_24h", "pct_7d", "pct_prev_7d", "pct_30d", "polls_30d",
+                                       "online", "last_ok", "offline_since", "days", "hours")} for a in ns.availability(now)]
     battery = [{k: b[k] for k in ("name", "volts", "threshold_v", "trend", "slope_mv_day", "days_left", "solar",
                                   "swing_mv", "daily")} for b in ns.battery(now)]
     links = [{k: x[k] for k in ("kind", "from", "to", "last", "last_ts", "avg_7d", "avg_prev_7d", "delta", "min", "max",
