@@ -166,7 +166,7 @@ body.guest .guest-hide { display:none !important; }
          display:flex; flex-direction:column; gap:6px; align-items:center; width:max-content; max-width:calc(100% - 32px); pointer-events:none; }
 .toast { pointer-events:auto; display:flex; align-items:center; gap:10px; background:var(--acc); color:#06130e; padding:8px 10px 8px 16px;
          border-radius:8px; font-size:14px; box-shadow:0 6px 20px rgba(0,0,0,.4); animation:toast-in .15s ease-out; }
-.toast .msg { flex:1; }
+.toast .tmsg { flex:1; }   /* non .msg: è la classe delle bolle della chat */
 .toast button { background:transparent; border:1px solid currentColor; color:inherit; padding:3px 10px; font-size:13px; font-weight:600; min-height:0; }
 .toast button.x { border:none; font-size:18px; line-height:1; padding:2px 6px; }
 @keyframes toast-in { from { opacity:0; transform:translateY(6px); } }
@@ -264,8 +264,9 @@ body.tab-chat #chat-view { display:grid; } body.tab-chat main { display:none; }
   #mnav { display:flex; }
   #map-summary { display:flex; }
   #view-admin { padding:0 12px 24px; }
-  #adm-nav { margin:0 -12px; padding:10px 12px 8px; gap:5px; }
-  #adm-nav button { flex:1 0 auto; padding:7px 8px; font-size:13px; }
+  /* sei sezioni in una griglia 3×2: tutte visibili, senza scorrere di lato né nomi tagliati */
+  #adm-nav { margin:0 -12px; padding:10px 12px 8px; gap:5px; display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); overflow:visible; }
+  #adm-nav button { padding:7px 4px; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   form.edit { grid-template-columns:minmax(0, 1fr); padding:10px; }
   .grid.stats { grid-template-columns:repeat(2, minmax(0, 1fr)); }
   .card h2 { font-size:12.5px; }
@@ -288,7 +289,7 @@ body.tab-chat #chat-view { display:grid; } body.tab-chat main { display:none; }
 @media (max-width: 400px) {
   .status.live::after { display:none; }   /* "· in diretta": su schermi stretti resta il pallino verde */
   #adm-nav { gap:4px; }
-  #adm-nav button { padding:6px 5px; font-size:12.5px; }
+  #adm-nav button { padding:6px 3px; font-size:12.5px; }
   header h1 { font-size:15px; }
   header .status { font-size:0; }   /* resta il pallino (verde collegata, arancione no): la scritta non ci sta */
   header .status .dot { margin-right:0; }
@@ -401,7 +402,9 @@ table.st-table td.worst::before { content:'▲ '; font-size:10px; }
 @media (max-width: 820px) {
   #view-stats { padding:0 12px 24px; }
   .st-bar { margin:0 -12px; padding:10px 12px 8px; flex-wrap:nowrap; gap:8px; }
-  .st-bar h2 { font-size:15px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  /* il titolo non ci sta accanto a periodo e "aggiornato": la barra in basso dice già Statistiche */
+  .st-bar h2 { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+  .st-bar .spacer { display:none; } #st-updated { margin-left:auto; }
   .st-lbl { display:none; }
   .st-kpi { grid-template-columns:repeat(2, minmax(0, 1fr)); }
   .st-kpi b { font-size:21px; }
@@ -504,6 +507,12 @@ button.more { padding:7px 11px; font-weight:700; letter-spacing:.08em; line-heig
 #pb input[type=range] { flex:1; min-width:0; accent-color:var(--acc); padding:0; border:none; background:transparent; }
 #pb-time { font-size:12.5px; white-space:nowrap; }
 #pb-speed { padding:3px 4px; font-size:12.5px; }
+/* telefono: l'ora va sopra, così il cursore ha tutta la riga e si trascina col dito */
+@media (max-width: 820px) {
+  #pb { flex-wrap:wrap; row-gap:4px; }
+  #pb-time { order:-1; flex-basis:100%; text-align:center; }
+  #pb input[type=range] { min-height:32px; }
+}
 body.pb-on #map-summary { display:none !important; }
 .pt-pop .when { color:var(--mute); font-size:12.5px; margin:1px 0 6px; }
 .pt-pop .kv { display:grid; grid-template-columns:auto 1fr; gap:2px 10px; font-size:12.5px; margin-bottom:6px; }
