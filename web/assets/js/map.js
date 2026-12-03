@@ -292,7 +292,8 @@ export async function loadCoverage() {
 
 // ---------- legenda: spiega tutto quello che è disegnato adesso (dispositivi, percorsi, rete)
 let legendOpen = false;
-try { legendOpen = localStorage.getItem('legend') === '1'; } catch (e) { }
+// sul telefono parte chiusa: aperta copre mezza mappa (si apre col pulsante Legenda)
+try { legendOpen = !isPhone() && localStorage.getItem('legend') === '1'; } catch (e) { }
 const legendCtl = L.control({ position: 'topright' });
 legendCtl.onAdd = () => {
   const box = L.DomUtil.create('div', 'legend-ctl');
@@ -331,4 +332,14 @@ export function refreshLegend() {
   if (map.hasLayer(covLayer)) parts.push(el('b', { textContent: 'Copertura' }), el('div', { className: 'lg muted', textContent: 'colori e periodo nel riquadro in basso a sinistra' }));
   if (me && me.role !== 'guest') parts.push(el('div', { className: 'lg muted', textContent: 'Altri livelli dal pulsante dei livelli qui sopra.' }));
   panel.replaceChildren(...parts);
+  fitLegend();
 }
+// la legenda resta dentro la mappa: sotto ci sono i riquadri dei dispositivi (telefono) e l'attribuzione
+export function fitLegend() {
+  const panel = $('legend-panel');
+  if (!panel || panel.hidden) return;
+  const box = map.getContainer().getBoundingClientRect(), top = panel.getBoundingClientRect().top;
+  const below = isPhone() ? 80 : 30;
+  panel.style.setProperty('--legend-max', Math.max(120, Math.floor(box.bottom - top - below)) + 'px');
+}
+map.on('resize', fitLegend);
