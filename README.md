@@ -354,6 +354,7 @@ Il bot funziona in *polling*: non serve aprire porte né esporre il Raspberry. S
 | `/riepilogo` | riepilogo della giornata con la mappa; `/riepilogo 21:00` ogni giorno a quell'ora, `/riepilogo no` lo spegne |
 | `/intervallo 30` · `/pausa` · `/riprendi` | gestione del tracciamento (solo chat admin) |
 | `/advert` | il gateway si annuncia sulla mesh (solo chat admin) |
+| `/preferiti` | preferiti del gateway: un pulsante per contatto (★ preferito, ☆ no), un tocco lo mette o lo toglie; prima i preferiti, poi i contatti sentiti di recente, 8 per pagina; `/preferiti nome` cerca nella rubrica (solo chat admin) |
 | `/firmware` | versione del firmware del gateway e dei ripetitori; pulsante per aggiornare il gateway, con conferma (solo chat admin) |
 | `/backup` | pulsanti ⚙️ Configurazione · 🗄️ Dati · 📦 Completo per ricevere subito il backup in questa chat, e scelta del backup automatico settimanale; anche `/backup config` o `/backup dati` (solo chat admin) |
 | `/aggiornamento` · `/versione` | versione installata e, se ne è uscita una nuova, pulsante **Aggiorna ora** con conferma (solo chat admin) |
@@ -464,7 +465,7 @@ Ogni risposta alla telemetria porta, oltre alla posizione, i valori dei sensori 
 
 - Sulla mappa, dal selettore dei livelli, attiva **Rete MeshCore** (serve il login): rombi gialli i ripetitori, cerchi blu i companion, quadrato verde il gateway. Le linee uniscono i ripetitori che si sentono tra loro: verde SNR ≥ 5 dB, giallo 0–5, arancione sotto 0. La linea tratteggiata indica un ripetitore che il gateway sente direttamente. Compaiono solo i nodi che annunciano la posizione.
 - I vicini vengono chiesti ai ripetitori configurati al massimo ogni 6 ore (servono la password del ripetitore e un firmware recente). Per aggiornarli subito: **Gestione → Rete → Rubrica del gateway → Aggiorna mappa della rete**.
-- **Rubrica del gateway** (solo admin): cerca, segna i preferiti, azzera il percorso di un nodo che non risponde più, rimuovi i contatti inutili (la Heltec ne tiene un numero limitato). Con l'**aggiunta manuale** attiva i nodi nuovi restano in attesa finché non li aggiungi. Se rimuovi un contatto usato da un dispositivo o da un ripetitore, la pagina ti avvisa.
+- **Rubrica del gateway** (solo admin): cerca, segna i preferiti (☆/★ su ogni contatto; "★ solo preferiti" nel menu dei tipi li mostra tutti insieme; da Telegram con `/preferiti`), azzera il percorso di un nodo che non risponde più, rimuovi i contatti inutili (la Heltec ne tiene un numero limitato). Con l'**aggiunta manuale** attiva i nodi nuovi restano in attesa finché non li aggiungi. Se rimuovi un contatto usato da un dispositivo o da un ripetitore, la pagina ti avvisa.
 
 ## Statistiche della rete
 

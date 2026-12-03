@@ -120,7 +120,7 @@
         <button data-f="all" class="on">Tutti</button><button data-f="new">Nuovi</button><button data-f="gone">Spariti</button>
       </div>
       <input type="search" id="st-nsearch" placeholder="Cerca per nome o chiave">
-      <select id="st-ntype"><option value="">tutti i tipi</option><option>companion</option><option>ripetitore</option><option>room server</option><option>sensore</option></select>
+      <select id="st-ntype"><option value="">tutti i tipi</option><option value="fav">★ solo preferiti</option><option>companion</option><option>ripetitore</option><option>room server</option><option>sensore</option></select>
     </div>
     <div class="st-table-wrap" id="st-nodes"></div>
     <details class="help"><summary>Come funziona</summary><p>Ogni advert sentito dal gateway aggiorna lo storico: prima e ultima volta, quanti advert, salti e segnale (SNR e RSSI sono quelli dell'ultimo tratto, verso il gateway). Nuovi: comparsi negli ultimi 7 giorni. Spariti: non si sentono da più delle ore impostate in Gestione → Telegram → Avvisi nodi.
@@ -334,7 +334,7 @@
       <div class="formacts"><button class="primary">Salva</button><button type="button" id="clean-run" class="danger">Pulisci ora</button></div>
     </form>
     <p class="note" id="clean-preview"></p>
-    <details class="help"><summary>Come funziona</summary><p>Preferito: per i dispositivi da seguire, il gateway deve essere tra i preferiti <em>del dispositivo</em>; qui imposti i preferiti del gateway.
+    <details class="help"><summary>Come funziona</summary><p>Preferito: per i dispositivi da seguire, il gateway deve essere tra i preferiti <em>del dispositivo</em>; qui imposti i preferiti del gateway (con ☆/★ Preferito su ogni contatto; "★ solo preferiti" li mostra tutti insieme; da Telegram con /preferiti).
       "Azzera percorso" fa ripartire la ricerca del percorso (utile se un nodo non risponde più dopo che è cambiato un ripetitore). La rubrica della radio gateway ha un limite di contatti: rimuovi quelli che non servono.</p>
       <p>Pulizia: toglie i contatti che non si sentono da più dei giorni scelti. Non tocca mai i <b>preferiti</b>, i contatti usati dai dispositivi seguiti e dai ripetitori configurati, né quelli di cui non si sa quando sono stati sentiti. "Ultima volta" è la più recente tra l'advert ricevuto dal gateway e l'ora scritta nell'advert. Un contatto tolto rientra da solo al suo prossimo advert (con l'aggiunta manuale attiva, finisce tra quelli in attesa).</p></details>
   </section>

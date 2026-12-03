@@ -639,10 +639,10 @@ async function loadContacts() {
 function renderContacts() {
   if (!ctc) return;
   const q = $('ctc-filter').value.trim().toLowerCase(), type = $('ctc-type').value;
-  const list = ctc.contacts.filter(c => (!type || c.type === type) && (!q || c.name.toLowerCase().includes(q) || c.public_key.startsWith(q)))
+  const list = ctc.contacts.filter(c => (!type || (type === 'fav' ? c.favorite : c.type === type)) && (!q || c.name.toLowerCase().includes(q) || c.public_key.startsWith(q)))
     .sort((a, b) => (b.favorite - a.favorite) || (b.last_advert || 0) - (a.last_advert || 0));
   const box = $('ctc-list'); box.replaceChildren();
-  if (!list.length) box.append(el('p', { className: 'muted', textContent: ctc.contacts.length ? 'Nessun contatto corrisponde alla ricerca.' : 'La rubrica del gateway è vuota.' }));
+  if (!list.length) box.append(el('p', { className: 'muted', textContent: ctc.contacts.length ? (type === 'fav' && !q ? 'Nessun preferito: tocca ☆ Preferito su un contatto per aggiungerlo.' : 'Nessun contatto corrisponde alla ricerca.') : 'La rubrica del gateway è vuota.' }));
   list.forEach(c => {
     const enc_ = encodeURIComponent(c.public_key);
     const fav = el('button', { className: 'small', textContent: c.favorite ? '★ Preferito' : '☆ Preferito', title: c.favorite ? 'Togli dai preferiti' : 'Aggiungi ai preferiti' });

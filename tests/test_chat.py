@@ -340,6 +340,62 @@ def main():
           and c.get("/api/contacts").json()["manual_add"], "aggiunta manuale dei contatti")
     check(c.delete("/api/contacts/000000000000").status_code == 404, "contatto inesistente")
 
+    # ---------- preferiti del gateway da Telegram
+    from types import SimpleNamespace
+    from datetime import datetime, timezone
+    from meshwatch import bot as botmod
+    tg = botmod.Bot({"token": "123456:TEST", "allowed_chat_ids": [2], "admin_chat_ids": [1]}, core)
+
+    class TgChat:
+        def __init__(self, cid):
+            self.id, self.type, self.sent = cid, "private", []
+
+        async def send_message(self, text, **kw):
+            self.sent.append((text, kw.get("reply_markup")))
+
+    class TgMsg:
+        def __init__(self, chat):
+            self.chat, self.date = chat, datetime.now(timezone.utc)
+
+        async def reply_text(self, text, reply_markup=None, **kw):
+            self.chat.sent.append((text, reply_markup))
+
+    class TgQ:
+        def __init__(self, chat, data):
+            self.message, self.from_user, self.data = SimpleNamespace(chat=chat), SimpleNamespace(id=chat.id), data
+            self.edited = None
+
+        async def answer(self):
+            pass
+
+        async def edit_message_text(self, text, reply_markup=None, **kw):
+            self.edited = (text, reply_markup)
+
+    def tg_upd(chat):
+        return SimpleNamespace(effective_chat=chat, effective_user=SimpleNamespace(id=chat.id),
+                               effective_message=TgMsg(chat))
+    tg_admin, tg_viewer = TgChat(1), TgChat(2)
+    asyncio.run(tg.favorites_cmd(tg_upd(tg_viewer), SimpleNamespace(args=[])))
+    check(tg_viewer.sent[-1][0] == botmod.NOT_ADMIN, "/preferiti: solo admin")
+    asyncio.run(tg.favorites_cmd(tg_upd(tg_admin), SimpleNamespace(args=[])))
+    text, kb = tg_admin.sent[-1]
+    labels = [b.text for row in kb.inline_keyboard for b in row]
+    check("Alice" in text.split("\n")[0] and labels[0].startswith("★ Alice") and len(labels) == len(mesh.raw),
+          "/preferiti: elenco con i preferiti in cima")
+    rep_btn = next(b for row in kb.inline_keyboard for b in row if "Rip-Valle" in b.text)
+    q = TgQ(tg_admin, rep_btn.callback_data)
+    asyncio.run(tg.on_button(SimpleNamespace(callback_query=q), None))
+    check(mesh.raw[REP2]["flags"] == 1 and "Rip-Valle" in q.edited[0].split("\n")[0], "/preferiti: pulsante aggiunge ai preferiti")
+    q = TgQ(tg_admin, rep_btn.callback_data)
+    asyncio.run(tg.on_button(SimpleNamespace(callback_query=q), None))
+    check(mesh.raw[REP2]["flags"] == 0, "/preferiti: di nuovo lo toglie")
+    q = TgQ(tg_viewer, rep_btn.callback_data)
+    asyncio.run(tg.on_button(SimpleNamespace(callback_query=q), None))
+    check(mesh.raw[REP2]["flags"] == 0 and tg_viewer.sent[-1][0] == botmod.NOT_ADMIN, "/preferiti: pulsante solo admin")
+    asyncio.run(tg.favorites_cmd(tg_upd(tg_admin), SimpleNamespace(args=["valle"])))
+    labels = [b.text for row in tg_admin.sent[-1][1].inline_keyboard for b in row]
+    check(len(labels) == 1 and "Rip-Valle" in labels[0], "/preferiti nome: cerca nella rubrica")
+
     # ---------- mappa della rete
     async def poll():
         await core.poll_repeater("Rip-Monte")
