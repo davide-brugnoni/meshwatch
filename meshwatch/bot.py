@@ -59,6 +59,7 @@ COMMANDS = [
     ("intervallo", "ogni quanti minuti chiedere la posizione: /intervallo 30"),
     ("pausa", "sospende il tracciamento"),
     ("riprendi", "riattiva il tracciamento"),
+    ("preferiti", "preferiti del gateway: scegli i contatti (anche /preferiti nome)"),
     ("advert", "il gateway si annuncia sulla mesh"),
     ("aggiornamento", "nuova versione di MeshWatch: controlla e installa"),
     ("firmware", "firmware MeshCore: aggiorna il gateway, versioni dei ripetitori"),
@@ -76,6 +77,7 @@ FOLLOW_HOURS = (1, 2, 4, 8)   # durate proposte con i pulsanti sotto la posizion
 PERIODS = (1, 7, 30)          # periodi proposti con i pulsanti sotto mappa e statistiche
 # azioni dei pulsanti "a:azione:id:arg" sotto avvisi e risposte: restano sul messaggio dopo l'uso
 BUTTON_ACTIONS = ("pos", "last", "pause", "resume", "interval", "stats", "sens", "route", "follow", "map")
+FAV_PAGE = 8            # contatti per pagina in /preferiti
 REPORT_WINDOW_MIN = 30   # riepilogo automatico: se a quell'ora il servizio era fermo, lo manda entro 30 min
 
 
@@ -231,6 +233,7 @@ class Bot:
         self.admin_users = set(int(x) for x in cfg.get("admin_user_ids") or [])
         self.sessions = {}   # chat_id -> (nome ripetitore, scadenza)
         self.pending = {}    # token -> (chat_id, nodo, comando)
+        self.fav_query = {}  # chat_id -> ricerca di /preferiti, per i pulsanti
         # (chat_id, tracker_id) -> (id del messaggio con la posizione in diretta, scadenza);
         # salvate nel database: dopo un riavvio il pin continua a spostarsi
         self.live = self._load_live()
@@ -258,6 +261,7 @@ class Bot:
         a.add_handler(CommandHandler(["grafico", "grafici"], self.chart_cmd))
         a.add_handler(CommandHandler("aggiorna", self.refresh_nodes))
         a.add_handler(CommandHandler("advert", self.advert))
+        a.add_handler(CommandHandler(["preferiti", "preferito"], self.favorites_cmd))
         a.add_handler(CommandHandler(["aggiornamento", "versione"], self.update_cmd))
         a.add_handler(CommandHandler("firmware", self.firmware_cmd))
         a.add_handler(CommandHandler("backup", self.backup_cmd))
@@ -1153,6 +1157,80 @@ class Bot:
         self.core.audit(f"telegram:{update.effective_chat.id}", "advert gateway")
         await update.effective_message.reply_text("Advert inviato.")
 
+    # ---------- preferiti del gateway
+    def favorites_view(self, chat_id, page=0):
+        """Testo e pulsanti di /preferiti: prima i preferiti, poi i contatti sentiti più di recente.
+        Ogni pulsante mette o toglie il contatto dai preferiti della radio gateway."""
+        q = self.fav_query.get(chat_id, "")
+        allc = self.core.mesh.contacts()
+        favs = [c for c in allc if c["favorite"]]
+        lst = [c for c in allc if not q or q in c["name"].lower() or c["public_key"].startswith(q)]
+        lst.sort(key=lambda c: (not c["favorite"], -(c["last_advert"] or 0)))
+        pages = max(1, -(-len(lst) // FAV_PAGE))
+        page = max(0, min(page, pages - 1))
+        text = "⭐ Preferiti del gateway: " + (", ".join(c["name"] for c in favs) if favs else "nessuno")
+        if q:
+            text += f"\nRicerca: \"{q}\" ({len(lst)} contatt{'o' if len(lst) == 1 else 'i'})"
+        if not lst:
+            text += "\n\n" + ("Nessun contatto corrisponde alla ricerca." if q else "La rubrica del gateway è vuota.")
+            return text, None
+        text += ("\n\nTocca un contatto per metterlo o toglierlo dai preferiti (★ = preferito)."
+                 "\nI preferiti non vengono mai tolti dalla pulizia della rubrica.")
+        if pages > 1:
+            text += f"\nPagina {page + 1} di {pages}."
+        rows = [[_btn(("★ " if c["favorite"] else "☆ ") + f"{c['name']} · {c['type']}",
+                      f"fav:t:{page}:{c['public_key'][:16]}")]
+                for c in lst[page * FAV_PAGE:(page + 1) * FAV_PAGE]]
+        nav = []
+        if page > 0:
+            nav.append(_btn("◀ Indietro", f"fav:p:{page - 1}"))
+        if page < pages - 1:
+            nav.append(_btn("Avanti ▶", f"fav:p:{page + 1}"))
+        if nav:
+            rows.append(nav)
+        return text, InlineKeyboardMarkup(rows)
+
+    async def favorites_cmd(self, update: Update, ctx):
+        if not self.ok(update):
+            return
+        msg = update.effective_message
+        if not self.is_admin(update):
+            await msg.reply_text(NOT_ADMIN)
+            return
+        if not self.core.mesh.connected:
+            await msg.reply_text("Radio non collegata: la rubrica del gateway non è disponibile.")
+            return
+        chat = update.effective_chat
+        self.fav_query[chat.id] = " ".join(ctx.args or []).strip().lower()
+        text, kb = self.favorites_view(chat.id)
+        await msg.reply_text(text, reply_markup=kb)
+
+    async def favorites_button(self, chat, q, rest):
+        what, _, rest = rest.partition(":")
+        page, _, key = rest.partition(":")
+        page = int(page) if page.isdigit() else 0
+        if not self.core.mesh.connected:
+            await chat.send_message("Radio non collegata: la rubrica del gateway non è disponibile.")
+            return
+        if what == "t":
+            c = self.core.mesh.contact_by_key(key)
+            if not c:
+                await chat.send_message("Contatto non più nella rubrica del gateway.")
+            else:
+                on = not bool((c.get("flags") or 0) & 1)
+                name = c.get("adv_name", "?")
+                try:
+                    await self.core.mesh.set_favorite(c, on)
+                except Exception as e:
+                    await chat.send_message(f"{name}: preferito non cambiato ({e}).")
+                    return
+                self.core.audit(f"telegram:{chat.id}", "contatto preferito" if on else "contatto non più preferito", name)
+        text, kb = self.favorites_view(chat.id, page)
+        try:
+            await q.edit_message_text(text, reply_markup=kb)
+        except BadRequest:   # messaggio uguale a prima: niente da cambiare
+            pass
+
     # ---------- aggiornamento del programma
     @staticmethod
     def _version_line(v):
@@ -1463,11 +1541,14 @@ class Bot:
             await self.do(chat, action, tid, arg)
             return
         if not admin:
-            if action in ("upd", "node", "ok", "no", "fw", "bk"):
+            if action in ("upd", "node", "ok", "no", "fw", "bk", "fav"):
                 await chat.send_message(NOT_ADMIN)
             return
         if action == "bk":
             await self.backup_button(chat, q, rest)
+            return
+        if action == "fav":
+            await self.favorites_button(chat, q, rest)
             return
         if action == "fw":
             await self.firmware_button(chat, q, rest)
