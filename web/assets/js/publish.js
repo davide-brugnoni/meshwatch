@@ -1,4 +1,5 @@
 // MeshWatch — Gestione → Dashboard: invio delle sole statistiche a una dashboard pubblica
+import { $, el, api, post, put, action, ask, toast, fmtTs } from './core.js';
 let pubInfo = null;
 function pubStateText(p) {
   const l = p.last || {};
@@ -8,7 +9,7 @@ function pubStateText(p) {
     : `ultimo invio non riuscito ${fmtTs(l.ts)}: ${l.error || 'errore'}`) : 'nessun invio ancora (il primo parte entro pochi minuti)';
   return `Attiva: ogni ${p.interval_min} minuti verso ${p.url} · ${last}.`;
 }
-async function loadPublish() {
+export async function loadPublish() {
   let p; try { p = await api('/api/publish'); } catch (e) { return; }
   pubInfo = p;
   const f = $('form-pub');
@@ -46,8 +47,8 @@ $('pub-gen').onclick = () => {
   n.textContent = 'Nuovo token: copialo anche nel secret MESHWATCH_TOKEN del sito, poi premi Salva. Dopo il salvataggio non si vede più.';
   setTimeout(() => { f.token.select(); }, 30);
 };
-$('pub-clear').onclick = e => {
-  if (!confirm('Togliere il token? Le statistiche smettono di partire finché non ne imposti uno nuovo.')) return;
+$('pub-clear').onclick = async e => {
+  if (!await ask({ title: 'Togliere il token?', text: 'Le statistiche smettono di partire finché non ne imposti uno nuovo.', ok: 'Togli il token', danger: true })) return;
   action(e.target, () => put('/api/publish', { clear_token: true }), 'Token tolto').then(loadPublish);
 };
 $('form-pub').token.onblur = e => { if (!e.target.value) e.target.type = 'password'; };

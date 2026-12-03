@@ -96,6 +96,9 @@ Gira su un Raspberry Pi con una radio MeshCore in modalità *Companion USB* (Hel
 
 Le ultime funzionalità aggiunte (si installano con l'[aggiornamento dalla pagina](#aggiornamenti) o da Telegram con `/aggiornamento`):
 
+- **Pagina più chiara**: schede dei dispositivi compatte con lo stato a colpo d'occhio (in regola, in ritardo, non risponde, in pausa, fuori orario) e le azioni meno usate nel menu **⋯**; clic su un punto della traccia per ora, batteria, quota, percorso, distanza e velocità; **riproduzione della traccia**; legenda unica della mappa; **periodo personalizzato** (dal … al …, fino a 31 giorni) oltre ai periodi da poche ore a 30 giorni.
+- **Statistiche con tendenza**: ogni numero in alto mostra la differenza col periodo prima e un piccolo andamento, e porta alla tabella o al grafico che lo spiega; con il tempo reale attivo si vede "aggiornato X fa" al posto del pulsante.
+- **Conferme e Annulla**: finestre di conferma al posto di quelle del browser, pulsanti che mostrano l'attesa (es. *In attesa della radio…*), **Annulla** dopo pausa e cancellazione delle tracce, errori che restano finché non si chiudono, pagine vuote che spiegano cosa fare. Si usa bene anche da tastiera e con i lettori di schermo.
 - **Grafici su Telegram**: `/grafico` o il pulsante **📈 Grafici** mandano come immagine batteria, rumore, RSSI, SNR e traffico di un ripetitore, il gateway, batteria, richieste e sensori di un dispositivo, oppure nodi, pacchetti e advert della rete, per 24 ore, 7 o 30 giorni. Vedi [Grafici su Telegram](#grafici-su-telegram).
 - **Avvisi con il grafico**: batteria bassa, ripetitore che non risponde, sensore fuori soglia e previsione solare arrivano con il grafico delle ultime 48 ore (si spegne in **Gestione → Telegram → Grafici negli avvisi**).
 - **Ripetitori solari e meteo**: previsione della batteria dei prossimi 7 giorni con l'irraggiamento di Open-Meteo, avviso se scenderà sotto la soglia. Vedi [Ripetitori solari e meteo](#ripetitori-solari-e-meteo).
@@ -132,8 +135,8 @@ Il programma è un unico processo Python (asyncio) che fa girare insieme:
 | ciclo dei ripetitori (`core.py`) | login e statistiche ogni `repeater_interval_min` minuti, vicini ogni 6 ore, versione del firmware una volta al giorno |
 | statistiche della rete (`netstats.py`) | storico dei nodi dagli advert, pacchetti sentiti dalla radio, disponibilità, batteria, collegamenti, avvisi nodi |
 | firmware (`firmware.py`) | controllo delle release di MeshCore nel giorno e all'ora scelti (di base la domenica alle 9), aggiornamento del gateway |
-| pagina e API (`web.py`) | FastAPI + uvicorn, porta 8080, eventi in tempo reale (SSE) |
-| bot (`bot.py`) | python-telegram-bot in polling: non serve aprire porte |
+| pagina e API (`web/`) | FastAPI + uvicorn, porta 8080, eventi in tempo reale (SSE) |
+| bot (`bot/`) | python-telegram-bot in polling: non serve aprire porte |
 | manutenzione (`maintenance.py`) | pulizia giornaliera, backup settimanale |
 | watchdog (`watchdog.py`) | segnale a systemd finché la pagina risponde |
 
@@ -290,7 +293,7 @@ web:
 
 | Scheda | Contenuto |
 |---|---|
-| **Mappa** | mappa con le tracce dei dispositivi, livelli (Rete MeshCore, Percorsi, Copertura), scelta della mappa, cestino delle tracce; accanto la colonna dei **nodi**: schede dei dispositivi (posizione, batteria, sensori, percorso, grafici), ripetitori con statistiche e, per gli admin, il terminale |
+| **Mappa** | mappa con le tracce dei dispositivi (clic su un punto per i dettagli, ▶ per riprodurla), livelli (Rete MeshCore, Percorsi, Copertura), legenda, scelta della mappa e del periodo, cestino delle tracce; accanto la colonna dei **nodi**: schede dei dispositivi (posizione, batteria, sensori, percorso, grafici), ripetitori con statistiche e, per gli admin, il terminale |
 | **Chat** | conversazioni private e canali dalla radio del gateway (con login) |
 | **Statistiche** | dashboard della rete: nodi, andamento, disponibilità, batteria, confronto e collegamenti dei ripetitori (con login) |
 | **Gestione** | tutta la configurazione (solo admin) |
@@ -940,8 +943,21 @@ meshwatch/            pacchetto Python
   graphs.py           dati dei grafici per Telegram (/grafico e avvisi)
   publish.py          dashboard pubblica: riassunto delle sole statistiche inviato a un sito esterno
   db.py               SQLite: dispositivi, posizioni, ripetitori, utenti, impostazioni
-  web.py              API FastAPI e pagina
-  bot.py              bot Telegram
+  web/                API FastAPI e pagina, divisa per area:
+    __init__.py       create_app: middleware, pagina, salute
+    session.py        login, primo avvio, stato della mappa, eventi in tempo reale
+    chat.py           chat
+    network.py        rete, copertura, statistiche, ripetitori, gateway, rubrica, firmware, terminale
+    trackers.py       dispositivi e regole dei sensori
+    manage.py         utenti, dashboard, sistema, aggiornamento, manutenzione, ripristino, backup, registro
+    common.py         costanti condivise
+    models.py         modelli delle richieste (pydantic)
+  bot/                bot Telegram, diviso per area:
+    __init__.py       classe Bot: avvio, permessi, scelta del dispositivo, pulsanti
+    common.py         costanti, tastiera, pulsanti e funzioni di servizio
+    devices.py        posizione, traccia, statistiche, sensori, percorso, diretta, mappa
+    network.py        nodi, grafici, interrogazioni, preferiti, terminale
+    manage.py         sistema, riepilogo giornaliero, aggiornamento, firmware, backup
   charts.py           immagini per Telegram: mappa (traccia, gateway, ripetitori) e grafici nel tempo
   auth.py             login e sessioni
   system.py           stato del Raspberry, riavvio/spegnimento
@@ -955,15 +971,15 @@ meshwatch/            pacchetto Python
   watchdog.py         segnale a systemd finché la pagina risponde (riavvio se si blocca)
 web/index.html        struttura della pagina
 web/assets/app.css    stile
-web/assets/js/        script della pagina, caricati in ordine da index.html:
-  core.js             utilità, chiamate all'API, login, schede
-  map.js              mappa e livelli (tracce, rete)
+web/assets/js/        script della pagina, moduli ES (index.html carica solo main.js):
+  core.js             stato condiviso, utilità, chiamate all'API, avvisi con Annulla, conferme, login
+  map.js              mappa e livelli (tracce, rete, copertura), legenda, riproduzione della traccia
   nodes.js            colonna dei nodi: dispositivi, ripetitori, terminale
   chat.js             chat
   admin.js            scheda Gestione
   stats.js            scheda Statistiche (grafici SVG, tabelle, avvisi nodi)
   publish.js          Gestione → Dashboard (dashboard pubblica)
-  main.js             avvio (sempre l'ultimo)
+  main.js             avvio: schede, periodo, aggiornamento, tempo reale
 web/vendor/           Leaflet
 tools/
   guard.sh                  ripristino della versione precedente se un aggiornamento non parte
@@ -996,7 +1012,7 @@ for t in tests/test_*.py tests/check_page.py; do ./venv/bin/python "$t" || break
 ./venv/bin/python -m pyflakes meshwatch tests
 ```
 
-I test usano una radio simulata: non serve hardware. Senza Playwright il test nel browser viene saltato; `check_page.py` usa `node` per controllare la sintassi JavaScript.
+I test usano una radio simulata: non serve hardware. `test_page_flows.py` prova nel browser i flussi della pagina (schede da tastiera, menu, pausa con Annulla, popup, legenda, riproduzione, periodo personalizzato, conferme, stati vuoti). Senza Playwright i test nel browser vengono saltati; `check_page.py` usa `node` per controllare la sintassi JavaScript.
 
 ### Test
 

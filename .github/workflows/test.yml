@@ -94,5 +94,8 @@ jobs:
       - name: Pagina in un browser vero (computer, telefono, tutte le schede)
         run: python tests/test_page_browser.py
 
+      - name: Flussi della pagina (login, conferme, Annulla, riproduzione, periodo, statistiche)
+        run: python tests/test_page_flows.py
+
       - name: Script di shell senza errori di sintassi
         run: for f in install.sh tools/*.sh sd-kit/*.sh; do bash -n "$f" && echo "ok $f"; done

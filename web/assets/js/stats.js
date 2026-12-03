@@ -1,5 +1,7 @@
 // MeshWatch — scheda Statistiche: andamento della rete, nodi, disponibilità, confronto,
 // batteria e collegamenti dei ripetitori. Grafici in SVG disegnati alla larghezza reale.
+import { $, el, live, api, put, action, toast, setBusy, fmtAgo, fmtTs, fmtUp, dot } from './core.js';
+import { spark } from './nodes.js';
 const SVGNS = 'http://www.w3.org/2000/svg';
 const sv = (tag, attrs = {}, ...kids) => {
   const e = document.createElementNS(SVGNS, tag);
@@ -220,23 +222,77 @@ function sortTable(cols, rows, sort, onSort) {
 }
 
 // ---------- sezioni
+// riquadri in alto: valore, confronto col periodo precedente (▲▼) e mini-grafico dell'andamento.
+// Un clic porta alla sezione o al filtro che spiega il numero.
+function kpiDelta(cur, prev, { unit = '', dec = 0, pct = false, invert = false, than } = {}) {
+  if (cur == null || prev == null) return null;
+  const d = cur - prev;
+  if (pct ? Math.abs(d) < 0.05 : d === 0) return el('span', { className: 'kd same', textContent: `= ${than}` });
+  const good = invert ? d < 0 : d > 0;
+  const rel = !pct && prev > 0 ? ` (${d > 0 ? '+' : ''}${fmtN(d / prev * 100, 0)}%)` : '';
+  return el('span', { className: 'kd ' + (good ? 'up' : 'down'), title: `prima: ${fmtN(prev, dec)}${unit}`,
+    textContent: `${d > 0 ? '▲' : '▼'} ${d > 0 ? '+' : ''}${fmtN(d, dec)}${unit}${rel} ${than}` });
+}
+function kpiSpark(vals, color = '#338ced') {
+  const pts = vals.map((v, i) => [i, v ?? 0]);
+  if (pts.length < 2) return null;
+  const sp = spark(pts, color, 0.5, '');
+  if (sp) sp.classList.add('kpi-spark');
+  return sp;
+}
+function goTo(id, then) {
+  const box = $(id); if (!box) return;
+  if (then) then();
+  box.closest('section').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+function nodeFilter(f) {
+  stView.nodeFilter = f;
+  document.querySelectorAll('#st-nfilter button').forEach(x => { x.classList.toggle('on', x.dataset.f === f); x.setAttribute('aria-pressed', String(x.dataset.f === f)); });
+  $('st-nsearch').value = ''; $('st-ntype').value = '';
+  renderNodes();
+}
 function renderKpi(s) {
   const avail = (stats.availability || []).map(a => a.pct_7d).filter(v => v != null);
-  const kpi = (label, value, small) => el('div', {}, el('span', { textContent: label }), el('b', { textContent: value }),
-    small ? el('small', { textContent: small }) : null);
+  const availPrev = (stats.availability || []).map(a => a.pct_prev_7d).filter(v => v != null);
+  const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+  const p = s.prev || {}, days = stats.trend.days, hours = stats.trend.hours;
+  const kpi = (label, value, small, delta, sp, go, goLabel) => {
+    const b = el('button', { className: 'kpi', title: goLabel },
+      el('span', { textContent: label }), el('b', { textContent: value }), small ? el('small', { textContent: small }) : null, delta, sp);
+    b.setAttribute('aria-label', `${label}: ${value}. ${goLabel}`);
+    b.onclick = go;
+    return b;
+  };
+  const a7 = avg(avail), ap = avg(availPrev);
   $('st-kpi').replaceChildren(
-    kpi('Nodi attivi', fmtN(s.active_24h), `ultime 24 ore · ${fmtN(s.active_7d)} in 7 giorni`),
-    kpi('Nodi conosciuti', fmtN(s.nodes), 'da quando è attivo lo storico'),
-    kpi('Nuovi', fmtN(s.new_7d), 'negli ultimi 7 giorni'),
-    kpi('Spariti', fmtN(s.gone), `zitti da più di ${s.gone_h} ore`),
-    kpi('Advert', fmtN(s.adverts_24h), 'ricevuti nelle ultime 24 ore'),
-    kpi('Pacchetti', s.packets_24h == null ? '—' : fmtN(s.packets_24h), s.packets_24h == null ? 'il firmware non li inoltra' : 'sentiti nelle ultime 24 ore'),
-    kpi('Ripetitori', avail.length ? fmtN(avail.reduce((a, b) => a + b, 0) / avail.length, 1) + '%' : '—', 'disponibilità media in 7 giorni'));
+    kpi('Nodi attivi', fmtN(s.active_24h), `ultime 24 ore · ${fmtN(s.active_7d)} in 7 giorni`, kpiDelta(s.active_24h, p.active_24h, { than: 'rispetto a ieri' }),
+      kpiSpark(days.map(d => d.nodes)), () => goTo('st-nodes', () => nodeFilter('all')), 'Vai all\'elenco dei nodi'),
+    kpi('Nodi conosciuti', fmtN(s.nodes), 'da quando è attivo lo storico', kpiDelta(s.nodes, p.nodes, { than: 'in 7 giorni' }),
+      null, () => goTo('st-nodes', () => nodeFilter('all')), 'Vai all\'elenco dei nodi'),
+    kpi('Nuovi', fmtN(s.new_7d), 'negli ultimi 7 giorni', kpiDelta(s.new_7d, p.new_7d, { than: 'rispetto ai 7 giorni prima' }),
+      kpiSpark(days.map(d => d.new), '#0aac23'), () => goTo('st-nodes', () => nodeFilter('new')), 'Mostra i nodi nuovi'),
+    kpi('Spariti', fmtN(s.gone), `zitti da più di ${s.gone_h} ore`, null, null, () => goTo('st-nodes', () => nodeFilter('gone')), 'Mostra i nodi spariti'),
+    kpi('Advert', fmtN(s.adverts_24h), 'ricevuti nelle ultime 24 ore', kpiDelta(s.adverts_24h, p.adverts_24h, { than: 'rispetto a ieri' }),
+      kpiSpark(days.map(d => d.adverts)), () => goTo('st-trend'), 'Vai all\'andamento della rete'),
+    kpi('Pacchetti', s.packets_24h == null ? '—' : fmtN(s.packets_24h), s.packets_24h == null ? 'il firmware non li inoltra' : 'sentiti nelle ultime 24 ore',
+      kpiDelta(s.packets_24h, p.packets_24h, { than: 'rispetto a ieri' }),
+      s.packets_24h == null ? null : kpiSpark(hours.map(h => h.packets)), () => goTo('st-trend'), 'Vai all\'andamento della rete'),
+    kpi('Ripetitori', a7 == null ? '—' : fmtN(a7, 1) + '%', 'disponibilità media in 7 giorni',
+      kpiDelta(a7 == null ? null : +a7.toFixed(1), ap == null ? null : +ap.toFixed(1), { unit: ' punti', dec: 1, pct: true, than: 'rispetto ai 7 giorni prima' }),
+      null, () => goTo('st-avail'), 'Vai alla disponibilità dei ripetitori'));
   const parts = [];
   if (s.since) parts.push(`Storico dei nodi dal ${fmtDate(s.since)}.`);
-  parts.push(`Aggiornato alle ${fmtHour(stats.generated)}.`);
   $('st-since').textContent = parts.join(' ');
+  updatedLabel();
 }
+// "aggiornato X fa": con il tempo reale la scheda si aggiorna da sola e il pulsante non serve
+function updatedLabel() {
+  const u = $('st-updated');
+  u.textContent = stats ? `aggiornato ${fmtAgo(stats.generated)}` : '';
+  u.title = stats ? 'Dati calcolati alle ' + fmtHour(stats.generated) : '';
+  $('st-reload').hidden = live;
+}
+setInterval(() => { if (document.body.classList.contains('tab-stats')) updatedLabel(); }, 30000);
 
 function renderTrend(t) {
   const days = t.days, every = Math.ceil(days.length / 7);
@@ -298,11 +354,7 @@ function renderNodes() {
   if (more) more.onclick = () => { stView.nodesAll = !stView.nodesAll; renderNodes(); };
   box.replaceChildren(table, more || '');
 }
-document.querySelectorAll('#st-nfilter button').forEach(b => b.onclick = () => {
-  stView.nodeFilter = b.dataset.f;
-  document.querySelectorAll('#st-nfilter button').forEach(x => x.classList.toggle('on', x === b));
-  if (stats) renderNodes();
-});
+document.querySelectorAll('#st-nfilter button').forEach(b => b.onclick = () => { if (stats) nodeFilter(b.dataset.f); });
 $('st-nsearch').oninput = () => { if (stats) renderNodes(); };
 $('st-ntype').onchange = () => { if (stats) renderNodes(); };
 
@@ -481,19 +533,20 @@ function renderStats() {
   requestAnimationFrame(drawCharts);
 }
 
-async function loadStats() {
+export async function loadStats() {
   if (statsBusy) return;
-  statsBusy = true; $('st-reload').disabled = true;
+  statsBusy = true; setBusy($('st-reload'), true);
   try {
     stats = await api('/api/stats?days=' + $('st-days').value);
     statsAt = Date.now();
     renderStats();
   } catch (e) { if (e.message !== 'login') toast('Statistiche: ' + e.message, true); }
-  finally { statsBusy = false; $('st-reload').disabled = false; }
+  finally { statsBusy = false; setBusy($('st-reload'), false); }
 }
 // con la scheda aperta si aggiorna quando arrivano dati nuovi (al massimo ogni 30 secondi)
-function statsSoon() {
+export function statsSoon() {
   if (!document.body.classList.contains('tab-stats')) return;
+  updatedLabel();
   clearTimeout(statsTimer);
   statsTimer = setTimeout(loadStats, Math.max(1000, 30000 - (Date.now() - statsAt)));
 }
@@ -501,7 +554,7 @@ $('st-reload').onclick = loadStats;
 $('st-days').onchange = loadStats;
 
 // ---------- Gestione → Telegram → Avvisi nodi
-async function loadNodeAlerts() {
+export async function loadNodeAlerts() {
   let a; try { a = await api('/api/alerts/nodes'); } catch (e) { return; }
   const f = $('form-nodes-alert');
   f.new.checked = a.new; f.gone.value = a.gone; f.gone_h.value = a.gone_h;

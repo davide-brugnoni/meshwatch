@@ -1,10 +1,13 @@
 // MeshWatch — colonna dei nodi: dispositivi, ripetitori, terminale
+import { $, el, me, state, hooks, api, post, put, del, action, ask, undoable, toast, isBusy, setBusy, menuButton, emptyState,
+  fmtAgo, fmtDT, fmtTs, fmtUp, mapsUrl, dot, swatch } from './core.js';
+import { map, isPhone, lastMarkers, drawRoutes, redrawTracks, refreshLegend, routeText, setShowLast } from './map.js';
 // ---------- vista mappa
 // grafici di ripetitori e gateway: una metrica scelta (ricordata nel browser).
 // I contatori (pacchetti, airtime) crescono di continuo: si mostra la differenza tra due
 // letture, all'ora o in % del tempo. Dopo un riavvio del nodo ripartono da zero: quel tratto si salta.
 const sum = (...v) => v.some(x => x == null) ? null : v.reduce((a, b) => a + b, 0);
-const METRICS = {
+export const METRICS = {
   bat: { label: 'Batteria', unit: 'V', dec: 2, get: h => h.bat_mv ? h.bat_mv / 1000 : null, pad: 0.05, color: '#2fb38a' },
   noise: { label: 'Rumore', unit: 'dBm', dec: 0, get: h => h.noise, pad: 1, color: '#e8c547' },
   snr: { label: 'SNR', unit: 'dB', dec: 1, get: h => h.snr, pad: 0.5, color: '#5aa9ff' },
@@ -33,7 +36,7 @@ const metricsFor = history => Object.keys(METRICS).filter(k => history.some(h =>
 const metricPick = { rep: 'bat', gw: 'bat' };
 try { Object.assign(metricPick, JSON.parse(localStorage.getItem('metricPick') || '{}')); } catch (e) { }
 try { if (METRICS[localStorage.getItem('repMetric')] && !localStorage.getItem('metricPick')) metricPick.rep = localStorage.getItem('repMetric'); } catch (e) { }
-function metricTabs(history, scope = 'rep', onChange = render) {
+export function metricTabs(history, scope = 'rep', onChange = render) {
   const keys = metricsFor(history);
   if (!keys.length) return null;
   if (!keys.includes(metricPick[scope])) metricPick[scope] = keys[0];
@@ -43,7 +46,7 @@ function metricTabs(history, scope = 'rep', onChange = render) {
     return b;
   }));
 }
-function metricChart(history, scope = 'rep') {
+export function metricChart(history, scope = 'rep') {
   const m = METRICS[metricPick[scope]] || METRICS.bat;
   const pts = metricPoints(history, m);
   if (pts.length < 2) return el('p', { className: 'muted', style: 'margin:6px 0 0;font-size:12.5px', textContent: `${m.label}: pochi dati nel periodo` });
@@ -54,11 +57,11 @@ function metricChart(history, scope = 'rep') {
     el('div', { className: 'spark-range' }, el('span', { textContent: `min ${f(lo)}` }),
       el('span', { textContent: m.rate ? `media ${f(avg)}` : `ultimo ${f(vals.at(-1))}` }), el('span', { textContent: `max ${f(hi)}` })));
 }
-const num = x => x == null ? '—' : (+x).toLocaleString('it-IT');
+export const num = x => x == null ? '—' : (+x).toLocaleString('it-IT');
 const pair = (a, b) => `${num(a)}/${num(b)}`;
 const airMin = s => s == null ? '—' : s < 60 ? s + ' s' : Math.round(s / 60) + ' min';
 // tutti i contatori di un ripetitore (o del gateway, che ne ha una parte)
-function packetCells(st) {
+export function packetCells(st) {
   const out = [
     cell('Rx/Tx', pair(st.nb_recv, st.nb_sent)),
     cell('Rx flood/dir.', pair(st.recv_flood, st.recv_direct)),
@@ -71,7 +74,7 @@ function packetCells(st) {
   if (st.recv_errors != null) out.push(cell('Errori Rx', num(st.recv_errors)));
   return out;
 }
-function spark(pts, color, pad, label) {
+export function spark(pts, color, pad, label) {
   if (pts.length < 2) return null;
   const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg');
   svg.setAttribute('class', 'spark'); svg.setAttribute('viewBox', '0 0 300 34'); svg.setAttribute('preserveAspectRatio', 'none');
@@ -85,13 +88,13 @@ function spark(pts, color, pad, label) {
   const title = document.createElementNS(ns, 'title'); title.textContent = label;
   svg.append(title, path); return svg;
 }
-const cell = (label, value) => el('div', {}, el('span', { textContent: label }), value);
+export const cell = (label, value) => el('div', {}, el('span', { textContent: label }), value);
 
 // sensori del dispositivo (telemetria): ultimi valori e grafico del sensore scelto
 const fmtSensor = (s, v) => (+v).toFixed(s.dec) + (s.unit ? ' ' + s.unit : '');
 const sensorPick = {};
 try { Object.assign(sensorPick, JSON.parse(localStorage.getItem('sensorPick') || '{}')); } catch (e) { }
-function sensorBlock(t) {
+export function sensorBlock(t) {
   const list = (t.sensors || []).filter(s => !(s.type === 'voltage' && s.channel === 1));   // la batteria è già sopra
   if (!list.length) return null;
   const dup = type => list.filter(x => x.type === type).length > 1;
@@ -118,6 +121,35 @@ function sensorBlock(t) {
   return box;
 }
 
+// stato del dispositivo a colpo d'occhio: aggiornato, in ritardo, non risponde, in pausa, fuori orario
+function inHours(h, d = new Date()) {
+  if (!h) return true;
+  const [a, b] = h.split('-').map(x => { const [hh, mm] = x.split(':'); return +hh * 60 + +mm; });
+  const n = d.getHours() * 60 + d.getMinutes();
+  return a <= b ? n >= a && n < b : n >= a || n < b;
+}
+export function trackerStatus(t) {
+  const age = t.last_ok ? Date.now() / 1000 - t.last_ok : null;
+  const every = (t.current_interval_min || t.interval_min || 30) * 60, alert = (t.offline_alert_min || 90) * 60;
+  if (t.paused) return { cls: 'pause', text: 'in pausa', tip: 'Le richieste di posizione sono sospese' };
+  if (age == null) return { cls: 'ko', text: 'mai risposto', tip: 'Nessuna risposta ricevuta finora' };
+  if (age <= every * 1.5 + 120) return { cls: 'ok', text: 'aggiornato', tip: `Ultima risposta ${fmtTs(t.last_ok)}` };
+  if (!inHours(t.active_hours)) return { cls: 'idle', text: 'fuori orario', tip: `Fuori dalla fascia ${t.active_hours}: ultima risposta ${fmtTs(t.last_ok)}` };
+  if (age <= alert) return { cls: 'warn', text: 'in ritardo', tip: `Doveva rispondere ogni ${Math.round(every / 60)} min: ultima risposta ${fmtTs(t.last_ok)}` };
+  return { cls: 'ko', text: 'non risponde', tip: `Nessuna risposta da più di ${Math.round(alert / 60)} min: ultima ${fmtTs(t.last_ok)}` };
+}
+export const statusBadge = (t, withAge = true) => {
+  const s = trackerStatus(t);
+  return el('span', { className: 'stbadge ' + s.cls, title: s.tip, textContent: s.text + (withAge && t.last_ok && s.cls !== 'pause' ? ' · ' + fmtAgo(t.last_ok) : '') });
+};
+
+export function focusTracker(t) {
+  const p = t.last_position; if (!p) return;
+  if (isPhone()) hooks.setTab('map');
+  map.setView([p.lat, p.lon], Math.max(map.getZoom(), 15));
+  const m = lastMarkers[t.id]; if (m) setTimeout(() => m.openPopup(), 80);
+}
+
 function trackerCard(t) {
   const p = t.last_position;
   const meta = [];
@@ -126,75 +158,84 @@ function trackerCard(t) {
   if (bs && (!p || bs.ts >= p.ts || p.batt_v == null)) meta.push(`batteria ${bs.value.toFixed(2)} V`);
   else if (p && p.batt_v != null) meta.push(`batteria ${p.batt_v.toFixed(2)} V`);
   if (p && p.alt != null) meta.push(`quota ${Math.round(p.alt)} m`);
-  if (p && p.src === 'advert') meta.push('posizione dall\'advert');
-  meta.push(`ultima risposta ${fmtTs(t.last_ok)}`);
+  if (p && p.src === 'advert') meta.push('dall\'advert');
   const rt = routeText(t.route);
   if (rt) meta.push(rt);
-  meta.push(t.paused ? 'IN PAUSA' : (t.moving && t.current_interval_min < t.interval_min ? `in movimento, ogni ${t.current_interval_min} min` : `ogni ${t.interval_min} min`)
+  if (!t.paused) meta.push((t.moving && t.current_interval_min < t.interval_min ? `in movimento, ogni ${t.current_interval_min} min` : `ogni ${t.interval_min} min`)
     + (t.active_hours ? ' (' + t.active_hours + ')' : ''));
-  const poll = el('button', { className: 'primary', textContent: 'Chiedi posizione' });
-  poll.onclick = () => action(poll, () => post(`/api/trackers/${t.id}/poll`),
-    r => r.ok ? (r.result.lat != null ? `Posizione di ${t.label} ricevuta` : 'Risposta ricevuta, GPS senza fix') : `${t.label} non ha risposto`);
-  const row = el('div', { className: 'row' }, me && me.role !== 'guest' ? poll : null);
-  if (p) {
-    row.append(el('a', { className: 'btn', href: mapsUrl(p.lat, p.lon), target: '_blank', rel: 'noopener', textContent: 'Google Maps' }));
-    const c = el('button', { textContent: 'Centra' }); c.onclick = () => focusTracker(t); row.append(c);
+  // la posizione è più vecchia dell'ultima risposta: il GPS non aveva il fix
+  const stale = p && t.last_ok && t.last_ok - p.ts > 300;
+  const admin = me && me.role === 'admin';
+  const row = el('div', { className: 'row trk-acts' });
+  if (me && me.role !== 'guest') {
+    const key = 'poll:' + t.id;
+    const poll = el('button', { className: 'primary', textContent: 'Chiedi posizione' });
+    poll.onclick = () => action(poll, () => post(`/api/trackers/${t.id}/poll`),
+      r => r.ok ? (r.result.lat != null ? `Posizione di ${t.label} ricevuta` : 'Risposta ricevuta, GPS senza fix') : `${t.label} non ha risposto`,
+      { key, busyText: 'In attesa della radio…' });
+    if (isBusy(key)) { poll.disabled = true; poll.classList.add('busy'); poll.textContent = 'In attesa della radio…'; }
+    row.append(poll);
   }
-  const iv = el('input', { type: 'number', min: 5, max: 720, value: t.interval_min });
-  const save = el('button', { textContent: 'Salva' });
-  save.onclick = () => action(save, () => put(`/api/trackers/${t.id}`, { interval_min: +iv.value }), 'Intervallo salvato');
-  const pause = el('button', { textContent: t.paused ? 'Riprendi' : 'Pausa' });
-  pause.onclick = () => action(pause, () => put(`/api/trackers/${t.id}`, { paused: !t.paused }));
-  const clr = el('button', { className: 'danger', textContent: 'Cancella traccia' });
-  clr.onclick = () => clearTracks(t, clr);
-  const admRow = el('div', { className: 'row admin-only' }, el('label', { className: 'muted' }, 'Ogni ', iv, ' min'), save, pause, clr);
+  if (p) { const c = el('button', { textContent: 'Centra' }); c.onclick = () => focusTracker(t); row.append(c); }
+  const items = [
+    p && { label: 'Apri in Google Maps', href: mapsUrl(p.lat, p.lon) },
+    admin && { label: t.paused ? 'Riprendi le richieste' : 'Metti in pausa', onClick: b => togglePause(t, b) },
+    admin && { label: 'Modifica (intervallo, orari, avvisi)', onClick: () => hooks.editTracker(t) },
+    admin && { label: 'Cancella traccia…', danger: true, onClick: () => clearTracks(t) },
+  ].filter(Boolean);
+  if (items.length) row.append(menuButton(items, `Altre azioni per ${t.label}`));
   return el('div', { className: 'trk' },
-    el('div', { className: 'rep-head' }, el('span', { className: 'rep-name' }, swatch(t.color), t.label), el('span', { className: 'muted', textContent: t.contact !== t.label ? t.contact : '' })),
-    el('p', { className: 'big', textContent: p ? fmtTs(p.ts) : 'Nessuna posizione' }),
-    el('p', { className: 'muted', style: 'margin:0', textContent: meta.join(' · ') }),
-    sensorBlock(t), row, admRow);
+    el('div', { className: 'rep-head' }, el('span', { className: 'rep-name' }, swatch(t.color), t.label), statusBadge(t)),
+    el('p', { className: 'big' }, p ? fmtDT(p.ts) : 'Nessuna posizione',
+      stale ? el('small', { className: 'muted', textContent: ' · poi risposte senza fix GPS' }) : null),
+    meta.length ? el('p', { className: 'muted', style: 'margin:0', textContent: meta.join(' · ') }) : null,
+    sensorBlock(t), row);
+}
+// pausa con "Annulla": si applica subito, l'annullamento la toglie
+function togglePause(t, btn) {
+  const to = !t.paused;
+  action(btn, () => put(`/api/trackers/${t.id}`, { paused: to })).then(r => {
+    if (r) toast(to ? `${t.label} in pausa` : `${t.label}: richieste riprese`, false,
+      { undo: () => action(null, () => put(`/api/trackers/${t.id}`, { paused: !to })) });
+  });
 }
 
-function render() {
+const rangeLabel = () => { const o = $('range').selectedOptions[0], t = o ? o.textContent : ''; return /giorn/.test(t) ? `negli ultimi ${t}` : `nelle ultime ${t}`; };
+let fitDone = false;
+export const resetFit = () => { fitDone = false; };
+export function render() {
   const s = state;
-  $('radio').replaceChildren(dot(s.radio_connected ? 'ok' : 'ko'), s.radio_connected ? 'Radio collegata' : 'Radio NON collegata');
+  $('radio').replaceChildren(dot(s.radio_connected ? 'ok' : 'ko'), el('span', { className: 'rtxt', textContent: s.radio_connected ? 'Radio collegata' : 'Radio NON collegata' }));
 
   // dispositivi
   const tbox = $('trackers'); tbox.replaceChildren();
-  if (!s.trackers.length) tbox.append(el('p', { className: 'muted', style: 'margin:0', textContent: 'Nessun dispositivo. Aggiungilo da Gestione.' }));
+  if (!s.trackers.length) tbox.append(me && me.role === 'admin'
+    ? emptyState('Nessun dispositivo da seguire. Aggiungi il primo: ti serve il nome del contatto nella rubrica del gateway.', 'Aggiungi un dispositivo', () => hooks.editTracker(null))
+    : emptyState('Nessun dispositivo da seguire. Li aggiunge l\'amministratore da Gestione.'));
   s.trackers.forEach(t => tbox.append(trackerCard(t)));
 
   // riepilogo sopra la mappa (telefono)
   $('map-summary').replaceChildren(...s.trackers.map(t => {
-    const p = t.last_position, b = el('button', {}, swatch(t.color), t.label, el('small', { textContent: p ? fmtAgo(p.ts) : 'nessuna posizione' }));
-    b.onclick = () => p ? focusTracker(t) : setTab('list');
+    const p = t.last_position, st = trackerStatus(t);
+    const b = el('button', { title: st.tip }, swatch(t.color), t.label, el('span', { className: 'sdot ' + st.cls, ariaHidden: 'true' }),
+      el('small', { textContent: p ? fmtAgo(p.ts) : 'nessuna posizione' }));
+    b.setAttribute('aria-label', `${t.label}: ${st.text}, ${p ? 'posizione ' + fmtAgo(p.ts) : 'nessuna posizione'}`);
+    b.onclick = () => p ? focusTracker(t) : hooks.setTab('list');
     return b;
   }));
 
   // tracce
-  trackLayer.clearLayers();
-  const all = [];
-  s.trackers.forEach(t => {
-    const pts = t.track.map(q => [q.lat, q.lon]); all.push(...pts);
-    if (pts.length > 1) L.polyline(pts, { color: t.color, weight: 3, opacity: .85 }).addTo(trackLayer);
-    const list = t.track.length ? t.track : (t.last_position ? [t.last_position] : []);
-    list.forEach((q, i) => {
-      const last = i === list.length - 1;
-      const m = L.circleMarker([q.lat, q.lon], { radius: last ? 8 : 4, color: t.color, fillColor: last ? '#fff' : t.color, fillOpacity: last ? .9 : .5, weight: last ? 3 : 1 })
-        .bindPopup(() => el('div', {}, el('strong', { textContent: t.label }), el('br'),
-          fmtTs(q.ts) + (q.batt_v ? ` · ${q.batt_v.toFixed(2)} V` : ''), el('br'),
-          el('a', { href: mapsUrl(q.lat, q.lon), target: '_blank', rel: 'noopener', textContent: 'Google Maps' })))
-        .addTo(trackLayer);
-      if (last) lastMarkers[t.id] = m;
-      if (last && !t.track.length) all.push([q.lat, q.lon]);
-    });
-  });
-  drawRoutes(s.trackers);
+  setShowLast(!(s.range && s.range.until));
+  const all = redrawTracks(s.trackers);
+  drawRoutes(s.range && s.range.until ? [] : s.trackers);
+  refreshLegend();
   if (!fitDone && all.length) { all.length > 1 ? map.fitBounds(all, { padding: [40, 40], maxZoom: 16 }) : map.setView(all[0], 15); fitDone = true; }
-
+  $('map-empty-text').textContent = s.range && s.range.until ? 'Nessuna posizione nel periodo scelto.' : `Nessuna posizione ${rangeLabel()}.`;
   // ripetitori
   const box = $('reps'); box.replaceChildren();
-  if (!s.repeaters.length) box.append(el('p', { className: 'muted', style: 'margin:0', textContent: 'Nessun ripetitore. Aggiungilo da Gestione.' }));
+  if (!s.repeaters.length) box.append(me && me.role === 'admin'
+    ? emptyState('Nessun ripetitore monitorato. Aggiungine uno per vedere batteria, segnale e traffico.', 'Aggiungi un ripetitore', () => hooks.editRepeater(null))
+    : emptyState('Nessun ripetitore monitorato.'));
   s.repeaters.forEach(r => {
     const item = el('div', { className: 'rep' },
       el('div', { className: 'rep-head' },
@@ -212,22 +253,26 @@ function render() {
     box.append(item);
   });
 
-  $('contacts').textContent = s.contacts.length ? s.contacts.map(c => `${c.name} (${c.type})`).join(' · ') : 'nessuno';
+  $('contacts').textContent = s.contacts.length ? s.contacts.map(c => `${c.name} (${c.type})`).join(' · ') : 'nessuno: compaiono quando il gateway sente i loro advert';
   fillTermNodes();
 }
 
-// cancella la traccia (di un dispositivo o di tutti): dalla mappa sparisce tutto
-function clearTracks(t, btn) {
+// cancella la traccia (di un dispositivo o di tutti): dalla mappa sparisce tutto.
+// Parte dopo qualche secondo: fino ad allora "Annulla" la rimette com'era.
+export async function clearTracks(t) {
   const who = t ? `di ${t.label}` : 'di tutti i dispositivi';
-  if (!confirm(`Cancellare la traccia ${who}?\nTutte le posizioni, compresa l'ultima, vengono eliminate definitivamente.`)) return;
-  action(btn, () => del(t ? `/api/trackers/${t.id}/track` : '/api/track'),
-    r => r.deleted ? `Traccia cancellata (${r.deleted} punti)` : 'Nessun punto da cancellare')
-    .then(() => { fitDone = false; refresh(); });
+  if (!await ask({ title: `Cancellare la traccia ${who}?`, text: 'Tutte le posizioni, compresa l\'ultima, vengono eliminate. Hai qualche secondo per annullare.',
+    target: t ? t.label : state.trackers.map(x => x.label).join(', '), ok: 'Cancella traccia', danger: true })) return;
+  const hide = state.trackers.filter(x => !t || x.id === t.id).map(x => x.id);
+  redrawTracks(state.trackers.map(x => hide.includes(x.id) ? { ...x, track: [], last_position: null } : x));
+  const r = await undoable(`Traccia ${who} cancellata`, keep => del(t ? `/api/trackers/${t.id}/track` : '/api/track', keep),
+    { onUndo: () => redrawTracks(state.trackers) });
+  if (r) { toast(r.deleted ? `Eliminati ${r.deleted} punti` : 'Nessun punto da cancellare'); fitDone = false; hooks.refresh(); }
 }
+hooks.clearTracks = clearTracks;
 
-$('btn-reps').onclick = e => action(e.target, () => post('/api/repeaters/poll'), 'Ripetitori interrogati');
+$('btn-reps').onclick = e => action(e.target, () => post('/api/repeaters/poll'), 'Ripetitori interrogati', { busyText: 'Interrogo i ripetitori…' });
 $('btn-advert').onclick = e => action(e.target, () => post('/api/advert'), 'Advert inviato');
-$('range').onchange = () => { fitDone = false; refresh(); };
 
 // ---------- terminale
 const DANGER = ['reboot', 'set ', 'password', 'erase', 'start ota', 'clear', 'setperm', 'gps sync', 'time ', 'clock sync', 'region '];
@@ -239,7 +284,7 @@ function termLine(text, cls, ts) {
   line.append(el('span', { className: cls || '', textContent: text }));
   out.append(line); out.scrollTop = out.scrollHeight;
 }
-function fillTermNodes() {
+export function fillTermNodes() {
   if (!me || me.role !== 'admin') return;
   const sel = $('term-node'), names = state.repeaters.map(r => r.name);
   const cur = [...sel.options].map(o => o.value);
@@ -260,8 +305,11 @@ async function sendCmd(cmd) {
   cmd = cmd.trim(); const node = $('term-node').value;
   if (!cmd || !node || termBusy) return;
   let confirm = false;
-  if (isDanger(cmd)) { if (!window.confirm(`Inviare "${cmd}" a ${node}?\nÈ un comando che modifica o riavvia il ripetitore.`)) return; confirm = true; }
-  termBusy = true; $('term-send').disabled = true;
+  if (isDanger(cmd)) {
+    if (!await ask({ title: `Inviare il comando a ${node}?`, text: 'È un comando che modifica o riavvia il ripetitore.', target: cmd, ok: 'Invia', danger: true })) return;
+    confirm = true;
+  }
+  termBusy = true; setBusy($('term-send'), true);
   hist.push(cmd); histPos = hist.length; $('term-cmd').value = '';
   termLine('> ' + cmd, 'cmd', Date.now() / 1000);
   const wait = el('div', { className: 'ts', textContent: '… in attesa della risposta via radio' }); $('term-out').append(wait);
@@ -269,7 +317,7 @@ async function sendCmd(cmd) {
     const r = await post('/api/cli', { node, cmd, confirm });
     wait.remove(); termLine(r.ok ? r.reply : '(nessuna risposta: ripetitore non raggiungibile o password errata)', r.ok ? '' : 'err');
   } catch (e) { wait.remove(); if (e.message !== 'login') termLine('Errore: ' + e.message, 'err'); }
-  termBusy = false; $('term-send').disabled = false; $('term-cmd').focus();
+  termBusy = false; setBusy($('term-send'), false); $('term-cmd').focus();
 }
 $('term-form').onsubmit = e => { e.preventDefault(); sendCmd($('term-cmd').value); };
 $('term-node').onchange = loadTermHistory;
