@@ -705,15 +705,19 @@ class Core:
         return {"cells": out, "days": days, "cell_m": cell_m, "polls": len(polls)}
 
     # ---------- mappa della rete
-    NET_DIRECT_DAYS = 7   # nodi sentiti direttamente dal gateway (advert a 0 salti) negli ultimi N giorni
+    NET_DIRECT_DAYS = 7   # nodi sentiti direttamente e tratti letti nei pacchetti negli ultimi N giorni
 
     def network(self):
         """Nodi con posizione, gateway e tutti i collegamenti che MeshWatch conosce:
         - "neighbour": vicini dichiarati dai ripetitori configurati, con SNR;
         - "direct": nodi che il gateway sente direttamente (0 salti in rubrica o negli advert recenti);
+        - "heard": tratti letti nel percorso dei pacchetti in flood sentiti dal gateway (chi ha
+          ritrasmesso a chi), con quante volte;
         - "path": tratti dei percorsi salvati in rubrica (gateway → ripetitore → … → contatto) e di
           quelli delle ultime risposte dei dispositivi seguiti, con l'elenco delle destinazioni.
-        Un tratto si disegna solo se entrambi gli estremi annunciano la posizione."""
+        I nodi si cercano nella rubrica e nello storico degli advert (anche quelli non in rubrica).
+        Un tratto si disegna solo se entrambi gli estremi annunciano la posizione: gli altri nodi
+        finiscono in "hidden", così la pagina può dire chi manca."""
         from .topology import Resolver
         contacts = self.mesh.contacts()
         si = self.mesh.self_info() if hasattr(self.mesh, "self_info") else {}
@@ -723,21 +727,39 @@ class Core:
                   "public_key": si.get("public_key", "")}
         gw_key = (si.get("public_key") or "").lower()
         by_key = {c["public_key"].lower(): c for c in contacts if c.get("public_key")}
+        nodes = [c for c in contacts if c.get("lat") is not None]
+        try:   # storico degli advert: nodi sentiti ma non in rubrica, o in rubrica senza posizione
+            hist = self.db._all("SELECT key, name, type, lat, lon, hops, last_seen FROM nodes")
+        except Exception as e:
+            log.debug("Storico dei nodi: %s", e)
+            hist = []
+        for r in hist:
+            k = (r["key"] or "").lower()
+            if not k or k == gw_key:
+                continue
+            has_pos = r["lat"] is not None and r["lon"] is not None
+            c = by_key.get(k)
+            if c is None:
+                c = by_key[k] = {"name": r["name"] or k[:8].upper(), "type": r["type"] or "altro", "public_key": k,
+                                 "last_advert": r["last_seen"], "lat": r["lat"] if has_pos else None,
+                                 "lon": r["lon"] if has_pos else None,
+                                 "hops": r["hops"] if r["hops"] is not None else -1, "path": [],
+                                 "favorite": False, "in_contacts": False}
+                if has_pos:
+                    nodes.append(c)
+            elif c.get("lat") is None and has_pos:
+                c = by_key[k] = {**c, "lat": r["lat"], "lon": r["lon"]}
+                nodes.append(c)
         res = Resolver([{"key": k, "name": c.get("name"), "type": c.get("type"), "last": c.get("last_advert")}
                         for k, c in by_key.items()])
-
-        def find(prefix):
-            prefix = (prefix or "").lower()
-            if not prefix:
-                return None
-            if gw and gw["public_key"].lower().startswith(prefix):
-                return gw
-            return next((c for c in contacts if c["public_key"].lower().startswith(prefix)), None)
 
         def pos(n):
             return n is not None and n.get("lat") is not None and n.get("lon") is not None
 
-        links, index = [], {}
+        def label(node, fallback):
+            return node["name"] if node and node.get("name") else fallback.upper()
+
+        links, index, hidden = [], {}, set()
 
         def add(a, b, ka, kb, **kw):
             key = tuple(sorted((ka, kb)))
@@ -749,17 +771,34 @@ class Core:
             links.append(link)
             return link
 
+        def endpoint(x, relay=True):
+            """(nodo, chiave, ambiguo) per "gw", un prefisso o una chiave intera."""
+            if x == "gw" or (gw_key and len(x) >= 8 and gw_key.startswith(x.lower())):
+                return gw, "gw", False
+            hit, amb = res.prefix(x, relay=relay)
+            if not hit:
+                return None, "prefix:" + x.lower(), False
+            return by_key.get(hit["key"]), hit["key"], amb
+
         for n in self.db.neighbours():
             a = next((c for c in contacts if c["name"] == n["repeater"]), None)
-            b = find(n["prefix"])
+            if a:
+                a = by_key.get(a["public_key"].lower(), a)
+            else:
+                k = res.name(n["repeater"])
+                a = by_key.get(k["key"]) if k else None
+            b, kb, _ = endpoint(n["prefix"], relay=False)
+            if not pos(a):
+                hidden.add(n["repeater"])
+            if not pos(b):
+                hidden.add(label(b, n["prefix"]))
             if not pos(a) or not pos(b):
                 continue
-            add(a, b, a["public_key"].lower(), b["public_key"].lower(),
-                snr=n["snr"], secs_ago=n["secs_ago"], ts=n["ts"], kind="neighbour")
+            add(a, b, a["public_key"].lower(), kb, snr=n["snr"], secs_ago=n["secs_ago"], ts=n["ts"], kind="neighbour")
+        since = int(time.time()) - self.NET_DIRECT_DAYS * 86400
         if gw:
-            direct = {k for k, c in by_key.items() if c.get("hops") == 0}
+            direct = {k for k, c in by_key.items() if c.get("hops") == 0 and c.get("in_contacts", True)}
             try:
-                since = int(time.time()) - self.NET_DIRECT_DAYS * 86400
                 for r in self.db._all("SELECT DISTINCT key FROM node_adverts WHERE hops=0 AND ts >= ?", (since,)):
                     hit, _ = res.prefix(r["key"])
                     if hit:
@@ -771,30 +810,48 @@ class Core:
                 if pos(c) and k != gw_key:
                     add(gw, c, "gw", k, kind="direct")
 
-        hidden = set()   # ripetitori nei percorsi che non annunciano la posizione
+        try:
+            heard = self.db.heard_links(since)
+        except Exception as e:
+            log.debug("Tratti sentiti nei pacchetti: %s", e)
+            heard = []
+        for r in heard:
+            (a, ka, amb_a), (b, kb, amb_b) = endpoint(r["a"], len(r["a"]) < 64), endpoint(r["b"], len(r["b"]) < 64)
+            if ka == kb:
+                continue
+            if not pos(a) or not pos(b):
+                for node, x, k in ((a, r["a"], ka), (b, r["b"], kb)):
+                    if not pos(node) and not k.startswith("prefix:") and k != "gw":
+                        hidden.add(label(node, x))   # i prefissi sconosciuti sarebbero solo rumore
+                continue
+            link = add(a, b, ka, kb, kind="heard")
+            link["heard"] = link.get("heard", 0) + r["n"]
+            link["heard_ts"] = max(link.get("heard_ts") or 0, r["last_ts"])
+            if amb_a or amb_b:
+                link["ambiguous"] = True
 
-        def walk(path, dest, dest_key, label):
+        def walk(path, dest, dest_key, name):
             chain = [(gw, "gw", False)]
             for p in path:
-                hit, amb = res.prefix(p, relay=True)
-                node = by_key.get(hit["key"]) if hit else None
-                chain.append((node, hit["key"] if hit else "prefix:" + p.lower(), amb))
+                node, k, amb = endpoint(p)
+                chain.append((node, k, amb))
                 if not pos(node):
-                    hidden.add(node["name"] if node and node.get("name") else p.upper())
+                    hidden.add(label(node, p))
             chain.append((dest, dest_key, False))
             for (a, ka, amb_a), (b, kb, amb_b) in zip(chain, chain[1:]):
                 if not pos(a) or not pos(b) or ka == kb:
                     continue
                 link = add(a, b, ka, kb, kind="path")
                 link.setdefault("routes", [])
-                if label not in link["routes"]:
-                    link["routes"].append(label)
+                if name not in link["routes"]:
+                    link["routes"].append(name)
                 if amb_a or amb_b:
                     link["ambiguous"] = True
 
         for c in contacts:
             if (c.get("hops") or 0) > 0 and c.get("path"):
-                walk(c["path"], c, c["public_key"].lower(), c.get("name") or c["public_key"][:8])
+                walk(c["path"], by_key.get(c["public_key"].lower(), c), c["public_key"].lower(),
+                     c.get("name") or c["public_key"][:8])
         for t in self.db.trackers():
             r = self.db.last_route(t["id"])
             p = self.db.last_position(t["id"])
@@ -803,8 +860,10 @@ class Core:
         for link in links:
             if "routes" in link:
                 link["routes"].sort(key=str.lower)
-        return {"gateway": gw, "nodes": [c for c in contacts if c["lat"] is not None], "links": links,
-                "hidden": sorted(hidden, key=str.lower)}
+        if gw:
+            hidden.discard(gw.get("name"))
+        return {"gateway": gw, "nodes": nodes, "links": links,
+                "hidden": sorted((h for h in hidden if h), key=str.lower)}
 
     # ---------- cicli periodici
     AUTO_ATTEMPTS = 2   # richieste automatiche: percorso salvato (o flood) e flood; poi si riprova tra poco

@@ -3,6 +3,7 @@
 Con i collegamenti che MeshWatch conosce si costruisce un grafo:
 - i vicini che ogni ripetitore configurato dichiara (letti ogni 6 ore);
 - i nodi che il gateway sente direttamente (0 salti);
+- i tratti letti nel percorso dei pacchetti in flood sentiti dal gateway;
 - i percorsi salvati nella rubrica del gateway (gateway → ripetitore → … → contatto) e
   quelli delle ultime risposte dei dispositivi seguiti.
 
@@ -118,10 +119,11 @@ class Resolver:
         return self.by_name.get(n)
 
 
-def build(known, neighbours, contacts, gateway_key="", direct_keys=(), routes=()):
+def build(known, neighbours, contacts, gateway_key="", direct_keys=(), routes=(), heard=()):
     """known: nodi noti [{key, name, type, last}] (rubrica + storico dei nodi);
     neighbours: [{repeater, prefix}]; contacts: rubrica [{public_key, name, type, hops, path}];
-    direct_keys: chiavi sentite direttamente dal gateway; routes: [(nome, [prefissi])] dei dispositivi."""
+    direct_keys: chiavi sentite direttamente dal gateway; routes: [(nome, [prefissi])] dei dispositivi;
+    heard: [(a, b)] tratti letti nel percorso dei pacchetti in flood ("gw", prefisso o chiave)."""
     g = Graph()
     res = Resolver(known)
     g.node(GW, "Gateway", "gateway")
@@ -146,6 +148,17 @@ def build(known, neighbours, contacts, gateway_key="", direct_keys=(), routes=()
         hit, _ = res.prefix(k)
         if hit:
             g.link(GW, add_known(hit))
+    for a, b in heard:
+        ends = []
+        for x in (a, b):
+            if x == GW:
+                ends.append(GW)
+                continue
+            hit, amb = res.prefix(x, relay=len(x) < 64)
+            if amb:
+                ambiguous.add(x.lower())
+            ends.append(add_known(hit) if hit else None)   # prefisso sconosciuto: niente nodi inventati
+        g.link(*ends)
 
     def walk(path, last):
         prev = GW

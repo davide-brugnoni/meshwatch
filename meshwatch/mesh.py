@@ -515,12 +515,12 @@ class Mesh:
                 return False
         return True
 
-    RX_KEYS = ("payload_type", "route_type", "path_len", "snr", "rssi", "adv_key", "adv_name",
-               "adv_type", "adv_lat", "adv_lon", "adv_timestamp")
+    RX_KEYS = ("payload_type", "route_type", "path_len", "path", "path_hash_size", "snr", "rssi", "adv_key",
+               "adv_name", "adv_type", "adv_lat", "adv_lon", "adv_timestamp")
 
     async def _on_rx_log(self, ev):
-        """Ogni pacchetto sentito dalla radio (anche quelli non per noi): tipo, salti, SNR, RSSI
-        e, per gli advert, chi l'ha mandato. Serve alle statistiche della rete."""
+        """Ogni pacchetto sentito dalla radio (anche quelli non per noi): tipo, salti, percorso, SNR,
+        RSSI e, per gli advert, chi l'ha mandato. Serve alle statistiche e alla mappa della rete."""
         if not self.on_rx:
             return
         p = ev.payload or {}

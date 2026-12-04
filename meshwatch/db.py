@@ -130,6 +130,12 @@ class DB:
                     ts INTEGER, repeater TEXT, prefix TEXT, snr REAL
                 );
                 CREATE INDEX IF NOT EXISTS i_link ON link_history(repeater, prefix, ts);
+                -- tratti sentiti nei pacchetti in flood: ogni ripetitore aggiunge il suo prefisso al
+                -- percorso, quindi due prefissi consecutivi sono due nodi che si sentono via radio.
+                -- a, b: prefisso esadecimale, chiave intera (chi ha mandato l'advert) o "gw"
+                CREATE TABLE IF NOT EXISTS heard_links (
+                    a TEXT, b TEXT, n INTEGER, last_ts INTEGER, PRIMARY KEY (a, b)
+                );
                 """
             )
             # migrazione dalla prima versione: posizioni e richieste legate a un tracker
@@ -545,6 +551,9 @@ class DB:
 
     def neighbours(self):
         return self._all("SELECT * FROM neighbours ORDER BY repeater")
+
+    def heard_links(self, since):
+        return self._all("SELECT a, b, n, last_ts FROM heard_links WHERE last_ts >= ?", (since,))
 
     def neighbours_ts(self, repeater):
         r = self._one("SELECT MAX(ts) AS ts FROM neighbours WHERE repeater=?", (repeater,))

@@ -240,7 +240,8 @@ export function redrawTracks(trackers) {
 
 // ---------- mappa della rete: nodi con posizione e collegamenti tra vicini
 export const snrColor = v => v == null ? '#8a918f' : v >= 5 ? '#3ccf8e' : v >= 0 ? '#e8c547' : '#ff7a45';
-const PATH_COLOR = '#5aa9e6';
+const PATH_COLOR = '#9b7fe6';
+const HEARD_COLOR = '#2f7de1';
 let netHidden = [];   // ripetitori dei percorsi senza posizione: i loro tratti non si possono disegnare
 const NODE_CLS = { 'ripetitore': 'rep', 'companion': 'cmp', 'room server': 'room' };
 export async function loadNetwork() {
@@ -253,17 +254,21 @@ export async function loadNetwork() {
     const shown = r.slice(0, 6).join(', ') + (r.length > 6 ? ` e altri ${r.length - 6}` : '');
     return `percorso verso ${shown}` + (l.ambiguous ? ' (ripetitore riconosciuto dal prefisso: potrebbe essere un altro)' : '');
   };
-  // prima i percorsi (sotto), poi i collegamenti diretti e i vicini con SNR (sopra)
-  const order = { path: 0, direct: 1, neighbour: 2 };
+  // prima i percorsi della rubrica (sotto), poi i tratti sentiti, i diretti e i vicini con SNR (sopra)
+  const order = { path: 0, heard: 1, direct: 2, neighbour: 3 };
   [...n.links].sort((a, b) => order[a.kind] - order[b.kind]).forEach(l => {
-    const direct = l.kind === 'direct', path = l.kind === 'path';
+    const direct = l.kind === 'direct', path = l.kind === 'path', heard = l.kind === 'heard';
     const uses = (l.routes || []).length;
-    const style = path ? { color: PATH_COLOR, weight: Math.min(6, 2 + Math.log2(1 + uses)), opacity: .75, dashArray: l.ambiguous ? '2 6' : null }
-      : direct ? { color: '#8a918f', weight: 2, opacity: .85, dashArray: '5 6' }
-        : { color: snrColor(l.snr), weight: 3, opacity: .85, dashArray: null };
+    const style = heard ? { color: HEARD_COLOR, weight: Math.min(6, 1.5 + Math.log10(1 + l.heard) * 1.5), opacity: .8, dashArray: null }
+      : path ? { color: PATH_COLOR, weight: Math.min(6, 2 + Math.log2(1 + uses)), opacity: .75, dashArray: l.ambiguous ? '2 6' : '8 6' }
+        : direct ? { color: '#8a918f', weight: 2, opacity: .85, dashArray: '5 6' }
+          : { color: snrColor(l.snr), weight: 3, opacity: .85, dashArray: null };
     const lines = [direct ? 'sentito direttamente dal gateway'
-      : path ? `tratto usato da ${uses} percors${uses === 1 ? 'o' : 'i'} della rubrica`
-        : `SNR ${l.snr != null ? (+l.snr).toFixed(1) + ' dB' : '—'} · sentito ${l.secs_ago != null ? fmtAgo(Date.now() / 1000 - l.secs_ago) : '—'}`];
+      : heard ? 'sentiti tra loro: tratto letto nei pacchetti ricevuti'
+        : path ? `tratto usato da ${uses} percors${uses === 1 ? 'o' : 'i'} della rubrica`
+          : `vicini · SNR ${l.snr != null ? (+l.snr).toFixed(1) + ' dB' : '—'} · sentito ${l.secs_ago != null ? fmtAgo(Date.now() / 1000 - l.secs_ago) : '—'}`];
+    if (l.heard) lines.push(`${l.heard} pacchett${l.heard === 1 ? 'o' : 'i'} in 7 giorni · l'ultimo ${fmtAgo(l.heard_ts)}`);
+    if (heard && l.ambiguous) lines.push('ripetitore riconosciuto dal prefisso: potrebbe essere un altro');
     if (routesText(l)) lines.push(routesText(l));
     L.polyline([l.from, l.to], style)
       .bindPopup(() => el('div', {}, el('strong', { textContent: `${l.a} ↔ ${l.b}` }), ...lines.flatMap(t => [el('br'), t])))
@@ -274,7 +279,7 @@ export async function loadNetwork() {
   const icon = cls => L.divIcon({ className: 'node-ic ' + cls, html: '<span></span>', iconSize: [18, 18] });
   n.nodes.forEach(c => {
     L.marker([c.lat, c.lon], { icon: icon(NODE_CLS[c.type] || 'oth'), title: c.name, alt: c.name })
-      .bindPopup(() => el('div', {}, el('strong', { textContent: c.name }), el('br'), `${c.type} · ${hopsText(c.hops)}`, el('br'),
+      .bindPopup(() => el('div', {}, el('strong', { textContent: c.name }), el('br'), `${c.type} · ${hopsText(c.hops)}${c.in_contacts === false ? ' · non in rubrica' : ''}`, el('br'),
         `ultimo advert ${c.last_advert ? fmtTs(c.last_advert) : '—'}`))
       .addTo(netLayer);
   });
@@ -351,8 +356,9 @@ export function refreshLegend() {
       lgIcon('gw', 'gateway'), lgIcon('rep', 'ripetitore'), lgIcon('cmp', 'companion'), lgIcon('room', 'room server'), lgIcon('oth', 'altro'),
       lgLine('#3ccf8e', 'vicini tra ripetitori, SNR ≥ 5 dB'), lgLine('#e8c547', 'SNR 0–5 dB'), lgLine('#ff7a45', 'SNR < 0 dB'),
       lgLine('#8a918f', 'sentito direttamente dal gateway', true),
-      lgLine(PATH_COLOR, 'percorso dal gateway ai nodi (più spesso = più usato)'));
-    if (netHidden.length) parts.push(el('div', { className: 'lg muted', textContent: `senza posizione, tratti non disegnati: ${netHidden.slice(0, 5).join(', ')}${netHidden.length > 5 ? ` e altri ${netHidden.length - 5}` : ''}` }));
+      lgLine(HEARD_COLOR, 'sentiti tra loro nei pacchetti (più spesso = più traffico)'),
+      lgLine(PATH_COLOR, 'percorso salvato in rubrica', true));
+    if (netHidden.length) parts.push(el('div', { className: 'lg muted', textContent: `non disegnati (senza posizione o sconosciuti): ${netHidden.slice(0, 5).join(', ')}${netHidden.length > 5 ? ` e altri ${netHidden.length - 5}` : ''}` }));
   }
   if (map.hasLayer(covLayer)) parts.push(el('b', { textContent: 'Copertura' }), el('div', { className: 'lg muted', textContent: 'colori e periodo nel riquadro in basso a sinistra' }));
   if (me && me.role !== 'guest') parts.push(el('div', { className: 'lg muted', textContent: 'Altri livelli dal pulsante dei livelli qui sopra.' }));
