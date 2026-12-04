@@ -162,9 +162,13 @@ export function drawTracks(trackers, cut = null) {
       if (head) L.circleMarker(head, { radius: 9, color: t.color, fillColor: '#fff', fillOpacity: .95, weight: 3, interactive: false }).addTo(trackLayer);
     }
   });
-  $('map-empty').hidden = cut != null || all.length > 0;
+  $('map-empty').hidden = cut != null || all.length > 0 || emptyClosed === emptyKey();
   return all;
 }
+// l'avviso chiuso resta chiuso finché non cambia (altro periodo)
+let emptyClosed = null;
+const emptyKey = () => $('map-empty-text').textContent + $('map-empty').dataset.range;
+$('map-empty-x').onclick = () => { emptyClosed = emptyKey(); $('map-empty').hidden = true; };
 function headAt(track, ts) {
   if (!track.length || ts < track[0].ts) return null;
   const i = track.findIndex(q => q.ts > ts);
@@ -292,7 +296,8 @@ export async function loadCoverage() {
 
 // ---------- legenda: spiega tutto quello che è disegnato adesso (dispositivi, percorsi, rete)
 let legendOpen = false;
-try { legendOpen = localStorage.getItem('legend') === '1'; } catch (e) { }
+// sul telefono parte chiusa: aperta copre mezza mappa (si apre col pulsante Legenda)
+try { legendOpen = !isPhone() && localStorage.getItem('legend') === '1'; } catch (e) { }
 const legendCtl = L.control({ position: 'topright' });
 legendCtl.onAdd = () => {
   const box = L.DomUtil.create('div', 'legend-ctl');
@@ -331,4 +336,14 @@ export function refreshLegend() {
   if (map.hasLayer(covLayer)) parts.push(el('b', { textContent: 'Copertura' }), el('div', { className: 'lg muted', textContent: 'colori e periodo nel riquadro in basso a sinistra' }));
   if (me && me.role !== 'guest') parts.push(el('div', { className: 'lg muted', textContent: 'Altri livelli dal pulsante dei livelli qui sopra.' }));
   panel.replaceChildren(...parts);
+  fitLegend();
 }
+// la legenda resta dentro la mappa: sotto ci sono i riquadri dei dispositivi (telefono) e l'attribuzione
+export function fitLegend() {
+  const panel = $('legend-panel');
+  if (!panel || panel.hidden) return;
+  const box = map.getContainer().getBoundingClientRect(), top = panel.getBoundingClientRect().top;
+  const below = isPhone() ? 80 : 30;
+  panel.style.setProperty('--legend-max', Math.max(120, Math.floor(box.bottom - top - below)) + 'px');
+}
+map.on('resize', fitLegend);

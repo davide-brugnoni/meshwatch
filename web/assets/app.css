@@ -41,7 +41,8 @@ button.small { font-size:12.5px; padding:4px 9px; }
 @media (hover:hover) { button:hover, .btn:hover { border-color:var(--acc); } }
 button:active, .btn:active { border-color:var(--acc); }
 button:disabled { opacity:.5; cursor:wait; }
-input, select { font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:7px; background:var(--field); color:var(--ink); }
+/* line-height normale: con quella del testo (1.45) iOS disegna il cursore più alto del campo e spostato in basso */
+input, select { font:inherit; line-height:normal; padding:6px 8px; border:1px solid var(--line); border-radius:7px; background:var(--field); color:var(--ink); }
 input[type=number] { width:78px; }
 .rep, .trk { border-top:1px solid var(--line); padding:12px 0 4px; }
 .rep:first-child, .trk:first-child { border-top:none; padding-top:0; }
@@ -156,9 +157,13 @@ form.edit label > input:not([type=checkbox]), form.edit label > select { width:1
 .chips button { font-family:var(--mono); font-size:12px; padding:4px 8px; }
 #term-node { width:100%; }
 /* login, toast */
-#login { position:fixed; inset:0; background:var(--bg); display:none; align-items:center; justify-content:center; z-index:2000; }
+/* iOS: in un riquadro position:fixed, quando la tastiera sposta la pagina il cursore dei campi resta disegnato più in basso.
+   Con absolute (rispetto alla pagina, che non scorre) il cursore segue il campo. */
+#login { position:absolute; inset:0; background:var(--bg); display:none; align-items:center; justify-content:center; z-index:2000; }
 #login form { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:26px; width:min(320px, calc(100% - 32px)); display:flex; flex-direction:column; gap:10px; }
 #login input { padding:9px; }
+/* telefono: il riquadro sta in alto, così la tastiera non deve spostare la pagina per mostrare i campi */
+@media (max-width: 820px) { #login { align-items:flex-start; padding-top:max(12vh, env(safe-area-inset-top)); } }
 #login form[hidden] { display:none; }
 #login p { margin:0; font-size:13.5px; color:var(--mute); line-height:1.45; }
 body.guest .guest-hide { display:none !important; }
@@ -221,6 +226,8 @@ body.tab-chat #chat-view { display:grid; } body.tab-chat main { display:none; }
 .star { color:#e8c547; margin-right:4px; }
 /* mappa della rete */
 .node-ic { display:flex; align-items:center; justify-content:center; }
+/* .rep è anche la scheda del ripetitore nella lista (bordo sopra e margine): sul rombo della mappa disegnava una lineetta */
+.node-ic.rep { border:none; padding:0; }
 .node-ic span { display:block; border:2px solid #0b0e10; box-shadow:0 0 0 1px rgba(255,255,255,.5); }
 .node-ic.rep span { width:13px; height:13px; background:#e8c547; transform:rotate(45deg); }
 .node-ic.cmp span { width:11px; height:11px; background:#5aa9ff; border-radius:50%; }
@@ -276,7 +283,9 @@ body.tab-chat #chat-view { display:grid; } body.tab-chat main { display:none; }
   #term-out { height:180px; }
   .chips { flex-wrap:nowrap; overflow-x:auto; padding-bottom:4px; scrollbar-width:none; }
   .chips button { flex:none; }
-  .leaflet-control-layers-expanded { max-width:60vw; }
+  .leaflet-control-layers-expanded { max-width:60vw; max-height:calc(100% - 20px); overflow-y:auto; }
+  /* con il menu dei livelli aperto la legenda finirebbe sotto, fuori dalla mappa: si nasconde finché il menu è aperto */
+  .leaflet-right:has(.leaflet-control-layers-expanded) .legend-ctl { display:none; }
   #chat-view { grid-template-columns: 1fr; }
   #chat-main { display:none; } body.chat-open #chat-main { display:flex; } body.chat-open #chat-side { display:none; }
   #chat-side { border-right:none; }
@@ -301,7 +310,7 @@ body.tab-chat #chat-view { display:grid; } body.tab-chat main { display:none; }
   .chips button { min-height:36px; }
   #mnav button { min-height:54px; }
   input, select, .term-in input, form.edit label input, form.edit label select, #chat-text { font-size:16px; min-height:40px; }
-  input[type=checkbox] { min-height:0; width:22px; height:22px; }
+  input[type=checkbox], input[type=radio] { min-height:0; width:22px; height:22px; }   /* le mappe di base (radio) non diventano alte 40px */
   label.switch input, form.edit label.switch input { width:48px; height:28px; min-height:0; border-radius:14px; }
   label.switch input::after { width:22px; height:22px; }
   #adm-nav button { min-height:38px; }
@@ -443,6 +452,7 @@ table.st-table td.worst::before { content:'▲ '; font-size:10px; }
 /* ---------- fuoco da tastiera sempre visibile */
 :focus-visible { outline:2px solid var(--acc); outline-offset:2px; }
 .leaflet-container :focus-visible { outline-offset:0; }
+input:focus-visible, select:focus-visible { outline-offset:0; }   /* l'anello non tocca il pulsante sotto */
 /* ---------- pulsante occupato: rotellina prima del testo */
 button.busy, .btn.busy { cursor:progress; opacity:.75; }
 button.busy::before { content:''; display:inline-block; width:12px; height:12px; margin-right:7px; vertical-align:-2px;
@@ -483,14 +493,24 @@ button.more { padding:7px 11px; font-weight:700; letter-spacing:.08em; line-heig
 .empty { border:1px dashed var(--line); border-radius:9px; padding:14px; text-align:center; }
 .empty p { margin:0; color:var(--mute); font-size:13.5px; line-height:1.5; }
 .empty button { margin-top:10px; }
-#map-empty { position:absolute; z-index:900; left:50%; top:50%; transform:translate(-50%, -50%); background:rgba(23,27,30,.94); border:1px solid var(--line);
-             border-radius:10px; padding:14px 18px; text-align:center; max-width:calc(100% - 40px); }
-#map-empty p { margin:0 0 8px; font-size:14px; }
+/* avviso "nessuna posizione": una riga in basso, piccola e chiudibile, la mappa resta usabile */
+#map-empty { position:absolute; z-index:900; left:50%; bottom:28px; transform:translateX(-50%); background:rgba(23,27,30,.94); border:1px solid var(--line);
+             border-radius:20px; padding:4px 4px 4px 14px; display:flex; align-items:center; gap:6px; max-width:calc(100% - 20px);
+             backdrop-filter:blur(4px); -webkit-backdrop-filter:blur(4px); }
+#map-empty p { margin:0; font-size:13px; color:var(--mute); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+#map-empty button { flex:none; border-radius:16px; }
+#map-empty .x { border:none; background:transparent; color:var(--mute); font-size:17px; padding:2px 8px; }
+/* telefono: sopra i riquadri dei dispositivi */
+@media (max-width: 820px) { #map-empty { bottom:78px; left:10px; right:10px; transform:none; max-width:none; } #map-empty p { flex:1; } #map-empty p { white-space:normal; line-height:1.3; } }
+@media (pointer: coarse) { #map-empty button { min-height:34px; padding:4px 12px; } #map-empty .x { padding:4px 10px; } }
 
 /* ---------- legenda e riproduzione sulla mappa */
+/* righe scure orizzontali tra le tessere su iPhone/iPad (Safari e Chrome iOS): con la mappa a una posizione
+   non intera le tessere lasciano 1px di fondo scuro. Si allargano di 1px così si sovrappongono. */
+.leaflet-container img.leaflet-tile { width:257px !important; height:257px !important; }
 .legend-ctl { background:var(--card); border:1px solid var(--line); border-radius:8px; color:var(--ink); max-width:min(270px, 70vw); }
 .legend-btn { border:none; background:transparent; font-size:12.5px; padding:6px 10px; min-height:0; width:100%; text-align:left; }
-.legend-panel { padding:2px 10px 9px; font-size:12px; line-height:1.5; max-height:50vh; overflow-y:auto; }
+.legend-panel { padding:2px 10px 9px; font-size:12px; line-height:1.5; max-height:var(--legend-max, 50vh); overflow-y:auto; overscroll-behavior:contain; }
 .legend-panel b { display:block; margin-top:6px; color:var(--mute); font-weight:600; text-transform:uppercase; font-size:11px; letter-spacing:.05em; }
 .legend-panel .lg { display:flex; align-items:center; gap:8px; }
 .legend-panel .lg.muted { color:var(--mute); }

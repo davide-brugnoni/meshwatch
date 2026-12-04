@@ -226,11 +226,12 @@ export function render() {
 
   // tracce
   setShowLast(!(s.range && s.range.until));
+  $('map-empty').dataset.range = JSON.stringify(s.range || null);
+  $('map-empty-text').textContent = s.range && s.range.until ? 'Nessuna posizione nel periodo scelto.' : `Nessuna posizione ${rangeLabel()}.`;
   const all = redrawTracks(s.trackers);
   drawRoutes(s.range && s.range.until ? [] : s.trackers);
   refreshLegend();
   if (!fitDone && all.length) { all.length > 1 ? map.fitBounds(all, { padding: [40, 40], maxZoom: 16 }) : map.setView(all[0], 15); fitDone = true; }
-  $('map-empty-text').textContent = s.range && s.range.until ? 'Nessuna posizione nel periodo scelto.' : `Nessuna posizione ${rangeLabel()}.`;
   // ripetitori
   const box = $('reps'); box.replaceChildren();
   if (!s.repeaters.length) box.append(me && me.role === 'admin'
