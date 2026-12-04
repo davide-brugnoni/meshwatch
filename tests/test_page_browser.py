@@ -142,13 +142,28 @@ def main():
         check(not g.errors, "ospite: nessun errore JavaScript" + "".join("\n     " + e for e in g.errors))
 
         # admin su computer: tutti i livelli della mappa
-        a = page({"width": 1280, "height": 800}, login=True, storage={"netLayer": "1", "covLayer": "1", "routeLayer": "1"})
+        a = page({"width": 1280, "height": 800}, login=True, storage={"covLayer": "1", "routeLayer": "1"})
         a.wait_for_selector("#radio.live", timeout=5000)
         check(True, "tempo reale collegato (· in diretta)")
         txt = a.inner_text("#trackers")
         check("via Rip-Monte → Rip-Valle" in txt and "Temperatura" in txt, "scheda del dispositivo: percorso e sensori")
         a.wait_for_function("document.querySelectorAll('.leaflet-overlay-pane path').length > 3")
-        check(a.locator(".cov-legend").count() == 1 and a.locator(".node-ic").count() >= 3, "livelli copertura, rete e percorsi")
+        check(a.locator(".cov-legend").count() == 1 and a.locator(".leaflet-marker-pane .node-ic").count() == 0,
+              "dispositivi: copertura e percorsi, senza i nodi della rete")
+        a.click("#map-mode [data-mode=net]")
+        a.wait_for_selector(".leaflet-marker-pane .node-ic")
+        check(a.locator(".leaflet-marker-pane .node-ic").count() >= 3 and a.locator(".cov-legend").count() == 0
+              and a.is_hidden(".pb-ctl") and a.locator(".leaflet-overlay-pane path").count() >= 2,
+              "rete: nodi e collegamenti, senza tracce, copertura e riproduzione")
+        a.reload()
+        a.wait_for_selector(".leaflet-marker-pane .node-ic")
+        check(a.evaluate("document.body.classList.contains('map-net')"), "rete: la scelta resta dopo il ricaricamento")
+        a.click("#map-mode [data-mode=trk]")
+        a.wait_for_function("document.querySelectorAll('.leaflet-overlay-pane path').length > 3")
+        check(a.locator(".cov-legend").count() == 1 and a.locator(".leaflet-marker-pane .node-ic").count() == 0,
+              "dispositivi: tornano tracce, percorsi e copertura")
+        blend = a.evaluate("getComputedStyle(document.querySelector('.leaflet-tile') || document.body).mixBlendMode")
+        check(blend in ("normal", None), "mappa: tessere senza somma dei colori dove si sovrappongono (righe chiare)")
         a.click("#trackers .sensors .metric-tabs button")
         reps = a.inner_text("#reps").lower()   # le etichette sono in maiuscolo da CSS
         check("tx flood/dir." in reps and "duplicati fl./dir." in reps and "errori rx" in reps,
@@ -228,7 +243,9 @@ def main():
         check(True, "aggiornamento in tempo reale da un'altra pagina")
         check(not a.errors and not other.errors, "admin: nessun errore JavaScript" + "".join("\n     " + e for e in a.errors + other.errors))
 
-        # telefono: barra in basso e schede
+        # telefono: barra in basso e schede (un nome lungo: il riquadro sulla mappa non deve uscire dallo schermo)
+        other.evaluate("() => fetch('/api/trackers/1', {method: 'PUT', headers: {'Content-Type': 'application/json'}, "
+                       "body: JSON.stringify({label: 'Escursionista con un nome davvero molto lungo'})})")
         ph = page({"width": 390, "height": 844}, login=True)
         for tab in ("list", "chat", "stats", "admin", "map"):
             ph.click(f"#mnav [data-t={tab}]")
@@ -244,6 +261,8 @@ def main():
                 over = ph.evaluate("document.getElementById('stats-scroll').scrollWidth > window.innerWidth + 1")
                 check(not over, "telefono: le statistiche non scorrono di lato")
         check(ph.is_visible("#map-summary") and not ph.errors, "telefono: schede senza errori" + "".join("\n     " + e for e in ph.errors))
+        cut = ph.evaluate("[...document.querySelectorAll('#map-summary button')].some(b => b.getBoundingClientRect().right > innerWidth)")
+        check(not cut, "telefono: i riquadri dei dispositivi non escono dallo schermo")
         browser.close()
     core.events.close()
     server.should_exit = True

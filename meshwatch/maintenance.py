@@ -150,6 +150,7 @@ def purge(db, days):
     n += db._exec("DELETE FROM node_adverts WHERE ts < ?", (cutoff,)).rowcount
     n += db._exec("DELETE FROM rx_hourly WHERE hour < ?", (cutoff,)).rowcount
     n += db._exec("DELETE FROM link_history WHERE ts < ?", (cutoff,)).rowcount
+    n += db._exec("DELETE FROM heard_links WHERE last_ts < ?", (cutoff,)).rowcount
     n += db._exec("DELETE FROM audit WHERE ts < ?", (cutoff,)).rowcount
     n += db._exec("DELETE FROM messages WHERE ts < ?", (cutoff,)).rowcount
     db.clear_login_failures()

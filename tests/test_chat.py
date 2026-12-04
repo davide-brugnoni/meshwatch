@@ -414,8 +414,30 @@ def main():
     pa = next(link for link in net["links"] if link["kind"] == "path")
     dr = next(link for link in net["links"] if link["kind"] == "direct")
     check({pa["a"], pa["b"]} == {"Rip-Valle", "Alice"} and pa["routes"] == ["Alice"]
-          and dr["routes"] == nb["routes"] == ["Alice", "Rip-Valle"] and net["hidden"] == [],
-          "percorsi: ogni tratto una volta sola, con le destinazioni che lo usano")
+          and dr["routes"] == nb["routes"] == ["Alice", "Rip-Valle"] and net["hidden"] == ["FFFFFFFF"],
+          "percorsi: ogni tratto una volta sola, con le destinazioni che lo usano; il vicino sconosciuto è elencato")
+    # tratti letti nei pacchetti in flood: advert di "Lontano" (non in rubrica, solo nello storico)
+    # ritrasmesso da Rip-Valle e poi da Rip-Monte, sentito dal gateway
+    far = "f7" * 32
+    core.netstats.record_rx({"payload_type": 4, "route_type": 1, "path": REP2[:2] + REP[:2], "path_hash_size": 1,
+                             "path_len": 2, "adv_key": far, "adv_name": "Lontano", "adv_type": "ripetitore",
+                             "adv_lat": 45.3, "adv_lon": 9.3, "adv_timestamp": 5})
+    core.netstats.record_rx({"payload_type": 9, "route_type": 1, "path": "1f2e", "path_hash_size": 1})   # trace: SNR
+    core.netstats.record_rx({"payload_type": 2, "route_type": 2, "path": "ee", "path_hash_size": 1})     # diretto
+    core.netstats.flush()
+    check(sorted((r["a"], r["b"], r["n"]) for r in db.heard_links(0)) == sorted([(REP[:2], "gw", 1), (REP[:2], REP2[:2], 1),
+                                                                                (REP2[:2], far, 1)]),
+          "tratti sentiti: solo dai pacchetti in flood, trace esclusi")
+    net = v.get("/api/network").json()
+    heard = [link for link in net["links"] if link.get("heard")]
+    names = {frozenset((link["a"], link["b"])): link for link in heard}
+    check(len(heard) == 3 and names[frozenset(("Rip-Valle", "Lontano"))]["kind"] == "heard"
+          and names[frozenset(("Rip-Monte", "Rip-Valle"))]["kind"] == "neighbour"
+          and any(n["name"] == "Lontano" and n["in_contacts"] is False for n in net["nodes"]),
+          "mappa: tratti sentiti nei pacchetti, anche verso nodi non in rubrica")
+    crit = core.netstats.topology(int(time.time()), core.mesh.contacts())
+    check(any(c["name"] == "Rip-Valle" and "Lontano" in c["isolates"] for c in crit["critical"]),
+          "punti critici: considerano anche i tratti sentiti (senza Rip-Valle, Lontano resta isolato)")
     mesh.raw[ALICE].update(out_path_len=-1)
     mesh.raw[ALICE].pop("out_path")
     mesh.raw[REP2].pop("out_path")

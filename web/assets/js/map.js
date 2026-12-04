@@ -42,7 +42,7 @@ export const covLayer = L.layerGroup();     // copertura (solo con login)
 export const layersCtl = L.control.layers(BASES, {}).addTo(map);
 map.on('baselayerchange', e => { try { localStorage.setItem('baseLayer', e.name); } catch (err) { } });
 // livelli facoltativi: la scelta resta nel browser
-const SAVED = [[netLayer, 'netLayer'], [covLayer, 'covLayer'], [routeLayer, 'routeLayer']];
+const SAVED = [[covLayer, 'covLayer'], [routeLayer, 'routeLayer']];
 map.on('overlayadd', e => {
   const s = SAVED.find(x => x[0] === e.layer); if (s) try { localStorage.setItem(s[1], '1'); } catch (err) { }
   if (e.layer === netLayer) loadNetwork();
@@ -54,6 +54,34 @@ map.on('overlayremove', e => {
   if (e.layer === covLayer) covLegend.remove();
   refreshLegend();
 });
+
+// ---------- cosa mostra la mappa: i dispositivi (tracce, percorsi, copertura) oppure la rete MeshCore
+// (nodi e collegamenti). Una cosa alla volta: i livelli non si sovrappongono. La scelta resta nel browser.
+export let mapMode = 'trk';
+let netFitted = false;
+export function setMapMode(mode) {
+  if (!me || me.role === 'guest') mode = 'trk';
+  [routeLayer, covLayer, netLayer].forEach(l => { layersCtl.removeLayer(l); map.removeLayer(l); });
+  covLegend.remove();
+  mapMode = mode;
+  document.body.classList.toggle('map-net', mode === 'net');
+  document.querySelectorAll('#map-mode button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
+  try { localStorage.setItem('mapMode', mode); } catch (e) { }
+  const saved = (k, def) => { try { const v = localStorage.getItem(k); return v == null ? def : v === '1'; } catch (e) { return def; } };
+  if (mode === 'net') {
+    map.removeLayer(trackLayer);
+    netLayer.addTo(map);
+    loadNetwork();
+  } else {
+    trackLayer.addTo(map);
+    if (me && me.role !== 'guest') {   // i livelli dei dispositivi dal menu dei livelli (overlayadd li carica)
+      layersCtl.addOverlay(routeLayer, 'Percorsi'); if (saved('routeLayer', true)) routeLayer.addTo(map);
+      layersCtl.addOverlay(covLayer, 'Copertura'); if (saved('covLayer', false)) covLayer.addTo(map);
+    }
+  }
+  refreshLegend();
+}
+document.querySelectorAll('#map-mode button').forEach(b => { b.onclick = () => { if (b.dataset.mode !== mapMode) setMapMode(b.dataset.mode); }; });
 
 // pulsante sulla mappa: un'icona SVG, un'etichetta per i lettori di schermo
 function mapButton(cls, title, svg, onClick, position = 'topleft') {
@@ -240,7 +268,8 @@ export function redrawTracks(trackers) {
 
 // ---------- mappa della rete: nodi con posizione e collegamenti tra vicini
 export const snrColor = v => v == null ? '#8a918f' : v >= 5 ? '#3ccf8e' : v >= 0 ? '#e8c547' : '#ff7a45';
-const PATH_COLOR = '#5aa9e6';
+const PATH_COLOR = '#9b7fe6';
+const HEARD_COLOR = '#2f7de1';
 let netHidden = [];   // ripetitori dei percorsi senza posizione: i loro tratti non si possono disegnare
 const NODE_CLS = { 'ripetitore': 'rep', 'companion': 'cmp', 'room server': 'room' };
 export async function loadNetwork() {
@@ -253,17 +282,21 @@ export async function loadNetwork() {
     const shown = r.slice(0, 6).join(', ') + (r.length > 6 ? ` e altri ${r.length - 6}` : '');
     return `percorso verso ${shown}` + (l.ambiguous ? ' (ripetitore riconosciuto dal prefisso: potrebbe essere un altro)' : '');
   };
-  // prima i percorsi (sotto), poi i collegamenti diretti e i vicini con SNR (sopra)
-  const order = { path: 0, direct: 1, neighbour: 2 };
+  // prima i percorsi della rubrica (sotto), poi i tratti sentiti, i diretti e i vicini con SNR (sopra)
+  const order = { path: 0, heard: 1, direct: 2, neighbour: 3 };
   [...n.links].sort((a, b) => order[a.kind] - order[b.kind]).forEach(l => {
-    const direct = l.kind === 'direct', path = l.kind === 'path';
+    const direct = l.kind === 'direct', path = l.kind === 'path', heard = l.kind === 'heard';
     const uses = (l.routes || []).length;
-    const style = path ? { color: PATH_COLOR, weight: Math.min(6, 2 + Math.log2(1 + uses)), opacity: .75, dashArray: l.ambiguous ? '2 6' : null }
-      : direct ? { color: '#8a918f', weight: 2, opacity: .85, dashArray: '5 6' }
-        : { color: snrColor(l.snr), weight: 3, opacity: .85, dashArray: null };
+    const style = heard ? { color: HEARD_COLOR, weight: Math.min(6, 1.5 + Math.log10(1 + l.heard) * 1.5), opacity: .8, dashArray: null }
+      : path ? { color: PATH_COLOR, weight: Math.min(6, 2 + Math.log2(1 + uses)), opacity: .75, dashArray: l.ambiguous ? '2 6' : '8 6' }
+        : direct ? { color: '#8a918f', weight: 2, opacity: .85, dashArray: '5 6' }
+          : { color: snrColor(l.snr), weight: 3, opacity: .85, dashArray: null };
     const lines = [direct ? 'sentito direttamente dal gateway'
-      : path ? `tratto usato da ${uses} percors${uses === 1 ? 'o' : 'i'} della rubrica`
-        : `SNR ${l.snr != null ? (+l.snr).toFixed(1) + ' dB' : '—'} · sentito ${l.secs_ago != null ? fmtAgo(Date.now() / 1000 - l.secs_ago) : '—'}`];
+      : heard ? 'sentiti tra loro: tratto letto nei pacchetti ricevuti'
+        : path ? `tratto usato da ${uses} percors${uses === 1 ? 'o' : 'i'} della rubrica`
+          : `vicini · SNR ${l.snr != null ? (+l.snr).toFixed(1) + ' dB' : '—'} · sentito ${l.secs_ago != null ? fmtAgo(Date.now() / 1000 - l.secs_ago) : '—'}`];
+    if (l.heard) lines.push(`${l.heard} pacchett${l.heard === 1 ? 'o' : 'i'} in 7 giorni · l'ultimo ${fmtAgo(l.heard_ts)}`);
+    if (heard && l.ambiguous) lines.push('ripetitore riconosciuto dal prefisso: potrebbe essere un altro');
     if (routesText(l)) lines.push(routesText(l));
     L.polyline([l.from, l.to], style)
       .bindPopup(() => el('div', {}, el('strong', { textContent: `${l.a} ↔ ${l.b}` }), ...lines.flatMap(t => [el('br'), t])))
@@ -271,10 +304,13 @@ export async function loadNetwork() {
   });
   netHidden = n.hidden || [];
   refreshLegend();
+  // la prima volta inquadra la rete: gateway e nodi con posizione
+  const pts = n.nodes.map(c => [c.lat, c.lon]).concat(n.gateway ? [[n.gateway.lat, n.gateway.lon]] : []);
+  if (!netFitted && pts.length > 1) { map.fitBounds(pts, { padding: [40, 40], maxZoom: 13 }); netFitted = true; }
   const icon = cls => L.divIcon({ className: 'node-ic ' + cls, html: '<span></span>', iconSize: [18, 18] });
   n.nodes.forEach(c => {
     L.marker([c.lat, c.lon], { icon: icon(NODE_CLS[c.type] || 'oth'), title: c.name, alt: c.name })
-      .bindPopup(() => el('div', {}, el('strong', { textContent: c.name }), el('br'), `${c.type} · ${hopsText(c.hops)}`, el('br'),
+      .bindPopup(() => el('div', {}, el('strong', { textContent: c.name }), el('br'), `${c.type} · ${hopsText(c.hops)}${c.in_contacts === false ? ' · non in rubrica' : ''}`, el('br'),
         `ultimo advert ${c.last_advert ? fmtTs(c.last_advert) : '—'}`))
       .addTo(netLayer);
   });
@@ -340,22 +376,27 @@ const lgIcon = (cls, text) => el('div', { className: 'lg' }, el('span', { classN
 export function refreshLegend() {
   const panel = $('legend-panel');
   if (!panel || panel.hidden) return;
-  const parts = [el('b', { textContent: 'Dispositivi' })];
-  if (!lastTrackers.length) parts.push(el('div', { className: 'lg muted', textContent: 'nessun dispositivo' }));
-  lastTrackers.forEach(t => parts.push(lgLine(t.color, t.label)));
-  parts.push(el('div', { className: 'lg' }, el('i', { className: 'pt last' }), 'ultima posizione'),
-    el('div', { className: 'lg' }, el('i', { className: 'pt' }), 'posizioni precedenti (tocca per i dettagli)'));
+  const parts = [];
+  if (map.hasLayer(trackLayer)) {
+    parts.push(el('b', { textContent: 'Dispositivi' }));
+    if (!lastTrackers.length) parts.push(el('div', { className: 'lg muted', textContent: 'nessun dispositivo' }));
+    lastTrackers.forEach(t => parts.push(lgLine(t.color, t.label)));
+    parts.push(el('div', { className: 'lg' }, el('i', { className: 'pt last' }), 'ultima posizione'),
+      el('div', { className: 'lg' }, el('i', { className: 'pt' }), 'posizioni precedenti (tocca per i dettagli)'));
+  }
   if (map.hasLayer(routeLayer)) parts.push(lgLine('#c9cfcc', 'percorso dell\'ultima risposta (via ripetitori)', true));
   if (map.hasLayer(netLayer)) {
     parts.push(el('b', { textContent: 'Rete MeshCore' }),
       lgIcon('gw', 'gateway'), lgIcon('rep', 'ripetitore'), lgIcon('cmp', 'companion'), lgIcon('room', 'room server'), lgIcon('oth', 'altro'),
       lgLine('#3ccf8e', 'vicini tra ripetitori, SNR ≥ 5 dB'), lgLine('#e8c547', 'SNR 0–5 dB'), lgLine('#ff7a45', 'SNR < 0 dB'),
       lgLine('#8a918f', 'sentito direttamente dal gateway', true),
-      lgLine(PATH_COLOR, 'percorso dal gateway ai nodi (più spesso = più usato)'));
-    if (netHidden.length) parts.push(el('div', { className: 'lg muted', textContent: `senza posizione, tratti non disegnati: ${netHidden.slice(0, 5).join(', ')}${netHidden.length > 5 ? ` e altri ${netHidden.length - 5}` : ''}` }));
+      lgLine(HEARD_COLOR, 'sentiti tra loro nei pacchetti (più spesso = più traffico)'),
+      lgLine(PATH_COLOR, 'percorso salvato in rubrica', true));
+    if (netHidden.length) parts.push(el('div', { className: 'lg muted', textContent: `non disegnati (senza posizione o sconosciuti): ${netHidden.slice(0, 5).join(', ')}${netHidden.length > 5 ? ` e altri ${netHidden.length - 5}` : ''}` }));
   }
   if (map.hasLayer(covLayer)) parts.push(el('b', { textContent: 'Copertura' }), el('div', { className: 'lg muted', textContent: 'colori e periodo nel riquadro in basso a sinistra' }));
-  if (me && me.role !== 'guest') parts.push(el('div', { className: 'lg muted', textContent: 'Altri livelli dal pulsante dei livelli qui sopra.' }));
+  if (me && me.role !== 'guest') parts.push(el('div', { className: 'lg muted', textContent: mapMode === 'net'
+    ? 'Le tracce dei dispositivi da «Dispositivi», in alto.' : 'Percorsi e copertura dal pulsante dei livelli; nodi e collegamenti da «Rete», in alto.' }));
   panel.replaceChildren(...parts);
   fitLegend();
 }
@@ -364,7 +405,8 @@ export function fitLegend() {
   const panel = $('legend-panel');
   if (!panel || panel.hidden) return;
   const box = map.getContainer().getBoundingClientRect(), top = panel.getBoundingClientRect().top;
-  const below = isPhone() ? 80 : 30;
+  const sum = parseFloat(getComputedStyle($('mapwrap')).getPropertyValue('--sum-h')) || 44;
+  const below = isPhone() && mapMode === 'trk' ? sum + 36 : 30;
   panel.style.setProperty('--legend-max', Math.max(120, Math.floor(box.bottom - top - below)) + 'px');
 }
 map.on('resize', fitLegend);

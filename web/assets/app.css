@@ -21,12 +21,17 @@ header h1 { font-size:17px; margin:0; letter-spacing:.02em; }
 main { flex:1; min-height:0; display:grid; grid-template-columns: 1fr 390px; }
 #mapwrap { position:relative; min-height:0; }
 #map { position:absolute; inset:0; background:#0b0e10; }
-#map-summary { display:none; position:absolute; left:8px; right:8px; bottom:22px; z-index:1000; gap:6px; overflow-x:auto;
-               scrollbar-width:none; pointer-events:none; }
+/* riquadri dei dispositivi sopra la mappa (telefono): vanno a capo invece di uscire dallo schermo; i nomi
+   lunghi finiscono con i puntini; con molti dispositivi al massimo due righe, il resto scorre */
+#map-summary { display:none; position:absolute; left:8px; right:8px; bottom:22px; z-index:1000; gap:6px; flex-wrap:wrap;
+               align-content:flex-end; max-height:88px; overflow-y:auto; scrollbar-width:none; pointer-events:none; }
 #map-summary::-webkit-scrollbar { display:none; }
-#map-summary button { pointer-events:auto; flex:none; display:flex; align-items:center; gap:2px; background:rgba(23,27,30,.92);
-                      backdrop-filter:blur(4px); -webkit-backdrop-filter:blur(4px); border-radius:20px; padding:7px 12px; font-size:13.5px; }
-#map-summary button small { color:var(--mute); margin-left:6px; font-size:12px; }
+#map-summary button { pointer-events:auto; flex:0 1 auto; min-width:0; max-width:100%; display:flex; align-items:center; gap:2px;
+                      background:rgba(23,27,30,.92); backdrop-filter:blur(4px); -webkit-backdrop-filter:blur(4px);
+                      border-radius:20px; padding:7px 12px; font-size:13.5px; }
+#map-summary button .lbl { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#map-summary button .sdot, #map-summary button .swatch { flex:none; }
+#map-summary button small { flex:none; color:var(--mute); margin-left:6px; font-size:12px; white-space:nowrap; }
 aside { overflow-y:auto; padding:14px; display:flex; flex-direction:column; gap:12px; border-left:1px solid var(--line); }
 .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px; }
 .card h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--mute); margin:0 0 10px; font-weight:600; display:flex; align-items:center; }
@@ -501,13 +506,14 @@ button.more { padding:7px 11px; font-weight:700; letter-spacing:.08em; line-heig
 #map-empty button { flex:none; border-radius:16px; }
 #map-empty .x { border:none; background:transparent; color:var(--mute); font-size:17px; padding:2px 8px; }
 /* telefono: sopra i riquadri dei dispositivi */
-@media (max-width: 820px) { #map-empty { bottom:78px; left:10px; right:10px; transform:none; max-width:none; } #map-empty p { flex:1; } #map-empty p { white-space:normal; line-height:1.3; } }
+@media (max-width: 820px) { #map-empty { bottom:calc(var(--sum-h, 44px) + 34px); left:10px; right:10px; transform:none; max-width:none; } #map-empty p { flex:1; } #map-empty p { white-space:normal; line-height:1.3; } }
 @media (pointer: coarse) { #map-empty button { min-height:34px; padding:4px 12px; } #map-empty .x { padding:4px 10px; } }
 
 /* ---------- legenda e riproduzione sulla mappa */
-/* righe scure orizzontali tra le tessere su iPhone/iPad (Safari e Chrome iOS): con la mappa a una posizione
-   non intera le tessere lasciano 1px di fondo scuro. Si allargano di 1px così si sovrappongono. */
-.leaflet-container img.leaflet-tile { width:257px !important; height:257px !important; }
+/* righe tra le tessere su iPhone/iPad (Safari e Chrome iOS): con la mappa a una posizione non intera le tessere
+   lasciano 1px di fondo. Si allargano di 1px così si sovrappongono; Leaflet però le disegna con
+   mix-blend-mode: plus-lighter, che nella sovrapposizione somma i colori e fa righe chiare: qui si disegnano normali. */
+.leaflet-container img.leaflet-tile { width:257px !important; height:257px !important; mix-blend-mode:normal; }
 .legend-ctl { background:var(--card); border:1px solid var(--line); border-radius:8px; color:var(--ink); max-width:min(270px, 70vw); }
 .legend-btn { border:none; background:transparent; font-size:12.5px; padding:6px 10px; min-height:0; width:100%; text-align:left; }
 .legend-panel { padding:2px 10px 9px; font-size:12px; line-height:1.5; max-height:var(--legend-max, 50vh); overflow-y:auto; overscroll-behavior:contain; }
@@ -534,6 +540,15 @@ button.more { padding:7px 11px; font-weight:700; letter-spacing:.08em; line-heig
   #pb input[type=range] { min-height:32px; }
 }
 body.pb-on #map-summary { display:none !important; }
+/* dispositivi oppure rete: selettore in alto al centro della mappa (non per gli ospiti, né durante la riproduzione) */
+#map-mode { position:absolute; top:10px; left:50%; transform:translateX(-50%); z-index:1000; display:flex; gap:2px; padding:3px;
+            background:rgba(23,27,30,.92); backdrop-filter:blur(4px); -webkit-backdrop-filter:blur(4px);
+            border:1px solid var(--line); border-radius:20px; }
+#map-mode button { border:none; background:transparent; color:var(--mute); border-radius:16px; padding:5px 13px; font-size:13px; min-height:0; }
+#map-mode button[aria-pressed=true] { background:var(--acc); color:#0b0e10; font-weight:600; }
+body.guest #map-mode, body.pb-on #map-mode { display:none; }
+/* in modalità rete spariscono le cose dei dispositivi */
+body.map-net #map-summary, body.map-net #map-empty, body.map-net .pb-ctl, body.map-net .clear-ctl { display:none !important; }
 .pt-pop .when { color:var(--mute); font-size:12.5px; margin:1px 0 6px; }
 .pt-pop .kv { display:grid; grid-template-columns:auto 1fr; gap:2px 10px; font-size:12.5px; margin-bottom:6px; }
 .pt-pop .kv div { display:contents; }

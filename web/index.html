@@ -29,7 +29,8 @@
 </header>
 
 <main>
-  <div id="mapwrap"><div id="map" role="application" aria-label="Mappa dei dispositivi"></div><div id="map-summary"></div>
+  <div id="mapwrap"><div id="map" role="application" aria-label="Mappa dei dispositivi"></div>
+    <div id="map-mode" role="group" aria-label="Cosa mostra la mappa"><button data-mode="trk" aria-pressed="true">Dispositivi</button><button data-mode="net" aria-pressed="false">Rete</button></div><div id="map-summary"></div>
     <div id="map-empty" role="status" hidden><p id="map-empty-text">Nessuna posizione nel periodo scelto.</p><button id="map-empty-btn" class="small">Allarga</button><button id="map-empty-x" class="small x" aria-label="Chiudi l'avviso">×</button></div>
     <div id="pb" hidden role="group" aria-label="Riproduzione della traccia">
       <button id="pb-play" class="small" aria-label="Riproduci">▶</button>

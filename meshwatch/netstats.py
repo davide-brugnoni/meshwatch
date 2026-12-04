@@ -4,6 +4,8 @@ Raccoglie:
 - ogni nodo sentito dal gateway (advert ricevuti: prima e ultima volta, salti, SNR, RSSI);
 - i pacchetti sentiti dalla radio, contati per ora e per tipo (tenuti in memoria e scritti
   ogni pochi minuti, per non consumare la SD con una scrittura a ogni pacchetto);
+- i tratti radio letti nel percorso dei pacchetti in flood (chi ha sentito chi), per la mappa
+  della rete e i punti critici;
 - avvisi su Telegram per i nodi nuovi e per quelli che non si sentono più.
 
 Calcola per la pagina Statistiche: andamento della rete, disponibilità dei ripetitori,
@@ -22,6 +24,8 @@ PTYPES = {0: "Richieste", 1: "Risposte", 2: "Messaggi privati", 3: "Conferme (AC
           5: "Messaggi nei canali", 6: "Dati nei canali", 7: "Login", 8: "Percorsi", 9: "Trace",
           10: "Multiparte", 11: "Controllo", 15: "Personalizzati"}
 ADVERT = 4
+TRACE = 9            # nel percorso di un trace ci sono gli SNR, non i prefissi dei ripetitori
+FLOOD_ROUTES = (0, 1)   # flood con e senza codice di trasporto: ogni ripetitore aggiunge il suo prefisso
 GONE_MODES = ("off", "repeaters", "all")
 DAY = 86400
 
@@ -86,6 +90,7 @@ class NetStats:
         self.db = core.db
         self.lock = threading.Lock()     # i contatori si leggono anche dal thread delle statistiche
         self.counts = {}                 # (ora, tipo) -> pacchetti non ancora scritti
+        self.heard = {}                  # (a, b) -> [volte, ultima volta] non ancora scritti
         self.outbox = []                 # avvisi senza un ciclo asyncio (solo nei test)
 
     # ---------- impostazioni degli avvisi
@@ -136,10 +141,35 @@ class NetStats:
         hour = now - now % 3600
         with self.lock:
             self.counts[(hour, ptype)] = self.counts.get((hour, ptype), 0) + 1
+        self.record_path(d, now)
         if ptype == ADVERT and d.get("adv_key"):
             self.record_advert(d["adv_key"], name=d.get("adv_name"), type=d.get("adv_type"),
                                lat=d.get("adv_lat"), lon=d.get("adv_lon"), adv_ts=d.get("adv_timestamp"),
                                hops=d.get("path_len"), snr=d.get("snr"), rssi=d.get("rssi"), now=now)
+
+    def record_path(self, d, now):
+        """Tratti radio di un pacchetto in flood. Il percorso elenca, in ordine, i ripetitori che
+        l'hanno ritrasmesso: due prefissi consecutivi si sentono tra loro, l'ultimo è stato sentito
+        dal gateway e, per un advert, il primo ha sentito chi l'ha mandato."""
+        if d.get("route_type") not in FLOOD_ROUTES or d.get("payload_type") == TRACE:
+            return
+        size = 2 * (d.get("path_hash_size") or 1)
+        raw = (d.get("path") or "").lower()
+        hops = [raw[i:i + size] for i in range(0, len(raw) - size + 1, size)]
+        if not hops:
+            return
+        chain = list(hops) + ["gw"]
+        origin = (d.get("adv_key") or "").lower() if d.get("payload_type") == ADVERT else ""
+        if len(origin) >= 12:
+            chain.insert(0, "gw" if origin == self._gateway_key() else origin)
+        with self.lock:
+            for a, b in zip(chain, chain[1:]):
+                if a == b:
+                    continue
+                key = (a, b) if a < b else (b, a)
+                cur = self.heard.setdefault(key, [0, now])
+                cur[0] += 1
+                cur[1] = max(cur[1], now)
 
     def record_advert(self, key, name=None, type=None, lat=None, lon=None, adv_ts=None,
                       hops=None, snr=None, rssi=None, now=None, seeded=False):
@@ -247,12 +277,16 @@ class NetStats:
     def flush(self):
         with self.lock:
             items, self.counts = self.counts, {}
-        if not items:
+            heard, self.heard = self.heard, {}
+        if not items and not heard:
             return 0
         with self.db.lock:
             self.db.conn.executemany(
                 "INSERT INTO rx_hourly VALUES (?,?,?) ON CONFLICT(hour, ptype) DO UPDATE SET n=n+excluded.n",
                 [(h, t, n) for (h, t), n in items.items()])
+            self.db.conn.executemany(
+                "INSERT INTO heard_links VALUES (?,?,?,?) ON CONFLICT(a, b) DO UPDATE SET n=n+excluded.n, "
+                "last_ts=MAX(last_ts, excluded.last_ts)", [(a, b, n, ts) for (a, b), (n, ts) in heard.items()])
             self.db.conn.commit()
         return sum(items.values())
 
@@ -653,8 +687,9 @@ class NetStats:
             r = self.db.last_route(t["id"])
             if r and r.get("path") and r.get("hops") and r["hops"] > 0:
                 routes.append((t["label"], r["path"]))
+        heard = [(r["a"], r["b"]) for r in self.db.heard_links(now - 7 * DAY)]
         g, usage, amb = topology.build(list(known.values()), self.db.neighbours(), list(contacts),
-                                       self._gateway_key(), direct, routes)
+                                       self._gateway_key(), direct, routes, heard)
         return topology.summary(g, usage, amb)
 
     def _seed_if_empty(self, contacts):
