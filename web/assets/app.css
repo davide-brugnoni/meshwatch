@@ -41,7 +41,8 @@ button.small { font-size:12.5px; padding:4px 9px; }
 @media (hover:hover) { button:hover, .btn:hover { border-color:var(--acc); } }
 button:active, .btn:active { border-color:var(--acc); }
 button:disabled { opacity:.5; cursor:wait; }
-input, select { font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:7px; background:var(--field); color:var(--ink); }
+/* line-height normale: con quella del testo (1.45) iOS disegna il cursore più alto del campo e spostato in basso */
+input, select { font:inherit; line-height:normal; padding:6px 8px; border:1px solid var(--line); border-radius:7px; background:var(--field); color:var(--ink); }
 input[type=number] { width:78px; }
 .rep, .trk { border-top:1px solid var(--line); padding:12px 0 4px; }
 .rep:first-child, .trk:first-child { border-top:none; padding-top:0; }
@@ -156,9 +157,13 @@ form.edit label > input:not([type=checkbox]), form.edit label > select { width:1
 .chips button { font-family:var(--mono); font-size:12px; padding:4px 8px; }
 #term-node { width:100%; }
 /* login, toast */
-#login { position:fixed; inset:0; background:var(--bg); display:none; align-items:center; justify-content:center; z-index:2000; }
+/* iOS: in un riquadro position:fixed, quando la tastiera sposta la pagina il cursore dei campi resta disegnato più in basso.
+   Con absolute (rispetto alla pagina, che non scorre) il cursore segue il campo. */
+#login { position:absolute; inset:0; background:var(--bg); display:none; align-items:center; justify-content:center; z-index:2000; }
 #login form { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:26px; width:min(320px, calc(100% - 32px)); display:flex; flex-direction:column; gap:10px; }
 #login input { padding:9px; }
+/* telefono: il riquadro sta in alto, così la tastiera non deve spostare la pagina per mostrare i campi */
+@media (max-width: 820px) { #login { align-items:flex-start; padding-top:max(12vh, env(safe-area-inset-top)); } }
 #login form[hidden] { display:none; }
 #login p { margin:0; font-size:13.5px; color:var(--mute); line-height:1.45; }
 body.guest .guest-hide { display:none !important; }
