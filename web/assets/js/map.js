@@ -162,9 +162,13 @@ export function drawTracks(trackers, cut = null) {
       if (head) L.circleMarker(head, { radius: 9, color: t.color, fillColor: '#fff', fillOpacity: .95, weight: 3, interactive: false }).addTo(trackLayer);
     }
   });
-  $('map-empty').hidden = cut != null || all.length > 0;
+  $('map-empty').hidden = cut != null || all.length > 0 || emptyClosed === emptyKey();
   return all;
 }
+// l'avviso chiuso resta chiuso finché non cambia (altro periodo)
+let emptyClosed = null;
+const emptyKey = () => $('map-empty-text').textContent + $('map-empty').dataset.range;
+$('map-empty-x').onclick = () => { emptyClosed = emptyKey(); $('map-empty').hidden = true; };
 function headAt(track, ts) {
   if (!track.length || ts < track[0].ts) return null;
   const i = track.findIndex(q => q.ts > ts);
