@@ -240,18 +240,37 @@ export function redrawTracks(trackers) {
 
 // ---------- mappa della rete: nodi con posizione e collegamenti tra vicini
 export const snrColor = v => v == null ? '#8a918f' : v >= 5 ? '#3ccf8e' : v >= 0 ? '#e8c547' : '#ff7a45';
+const PATH_COLOR = '#5aa9e6';
+let netHidden = [];   // ripetitori dei percorsi senza posizione: i loro tratti non si possono disegnare
 const NODE_CLS = { 'ripetitore': 'rep', 'companion': 'cmp', 'room server': 'room' };
 export async function loadNetwork() {
   if (!me || me.role === 'guest' || !map.hasLayer(netLayer)) return;
   let n; try { n = await api('/api/network'); } catch (e) { return; }
   netLayer.clearLayers();
-  n.links.forEach(l => {
-    const direct = l.kind === 'direct';
-    L.polyline([l.from, l.to], { color: direct ? '#8a918f' : snrColor(l.snr), weight: direct ? 2 : 3, opacity: .85, dashArray: direct ? '5 6' : null })
-      .bindPopup(() => el('div', {}, el('strong', { textContent: `${l.a} ↔ ${l.b}` }), el('br'),
-        direct ? 'sentito direttamente dal gateway' : `SNR ${l.snr != null ? (+l.snr).toFixed(1) + ' dB' : '—'} · sentito ${l.secs_ago != null ? fmtAgo(Date.now() / 1000 - l.secs_ago) : '—'}`))
+  const routesText = l => {
+    const r = l.routes || [];
+    if (!r.length) return null;
+    const shown = r.slice(0, 6).join(', ') + (r.length > 6 ? ` e altri ${r.length - 6}` : '');
+    return `percorso verso ${shown}` + (l.ambiguous ? ' (ripetitore riconosciuto dal prefisso: potrebbe essere un altro)' : '');
+  };
+  // prima i percorsi (sotto), poi i collegamenti diretti e i vicini con SNR (sopra)
+  const order = { path: 0, direct: 1, neighbour: 2 };
+  [...n.links].sort((a, b) => order[a.kind] - order[b.kind]).forEach(l => {
+    const direct = l.kind === 'direct', path = l.kind === 'path';
+    const uses = (l.routes || []).length;
+    const style = path ? { color: PATH_COLOR, weight: Math.min(6, 2 + Math.log2(1 + uses)), opacity: .75, dashArray: l.ambiguous ? '2 6' : null }
+      : direct ? { color: '#8a918f', weight: 2, opacity: .85, dashArray: '5 6' }
+        : { color: snrColor(l.snr), weight: 3, opacity: .85, dashArray: null };
+    const lines = [direct ? 'sentito direttamente dal gateway'
+      : path ? `tratto usato da ${uses} percors${uses === 1 ? 'o' : 'i'} della rubrica`
+        : `SNR ${l.snr != null ? (+l.snr).toFixed(1) + ' dB' : '—'} · sentito ${l.secs_ago != null ? fmtAgo(Date.now() / 1000 - l.secs_ago) : '—'}`];
+    if (routesText(l)) lines.push(routesText(l));
+    L.polyline([l.from, l.to], style)
+      .bindPopup(() => el('div', {}, el('strong', { textContent: `${l.a} ↔ ${l.b}` }), ...lines.flatMap(t => [el('br'), t])))
       .addTo(netLayer);
   });
+  netHidden = n.hidden || [];
+  refreshLegend();
   const icon = cls => L.divIcon({ className: 'node-ic ' + cls, html: '<span></span>', iconSize: [18, 18] });
   n.nodes.forEach(c => {
     L.marker([c.lat, c.lon], { icon: icon(NODE_CLS[c.type] || 'oth'), title: c.name, alt: c.name })
@@ -330,8 +349,10 @@ export function refreshLegend() {
   if (map.hasLayer(netLayer)) {
     parts.push(el('b', { textContent: 'Rete MeshCore' }),
       lgIcon('gw', 'gateway'), lgIcon('rep', 'ripetitore'), lgIcon('cmp', 'companion'), lgIcon('room', 'room server'), lgIcon('oth', 'altro'),
-      lgLine('#3ccf8e', 'collegamento SNR ≥ 5 dB'), lgLine('#e8c547', 'SNR 0–5 dB'), lgLine('#ff7a45', 'SNR < 0 dB'),
-      lgLine('#8a918f', 'sentito direttamente dal gateway', true));
+      lgLine('#3ccf8e', 'vicini tra ripetitori, SNR ≥ 5 dB'), lgLine('#e8c547', 'SNR 0–5 dB'), lgLine('#ff7a45', 'SNR < 0 dB'),
+      lgLine('#8a918f', 'sentito direttamente dal gateway', true),
+      lgLine(PATH_COLOR, 'percorso dal gateway ai nodi (più spesso = più usato)'));
+    if (netHidden.length) parts.push(el('div', { className: 'lg muted', textContent: `senza posizione, tratti non disegnati: ${netHidden.slice(0, 5).join(', ')}${netHidden.length > 5 ? ` e altri ${netHidden.length - 5}` : ''}` }));
   }
   if (map.hasLayer(covLayer)) parts.push(el('b', { textContent: 'Copertura' }), el('div', { className: 'lg muted', textContent: 'colori e periodo nel riquadro in basso a sinistra' }));
   if (me && me.role !== 'guest') parts.push(el('div', { className: 'lg muted', textContent: 'Altri livelli dal pulsante dei livelli qui sopra.' }));
