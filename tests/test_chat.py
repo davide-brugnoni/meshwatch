@@ -402,12 +402,23 @@ def main():
         return await core.poll_neighbours("Rip-Monte")   # entro 6 ore non richiede di nuovo
     again = asyncio.run(poll())
     check(len(db.neighbours()) == 2 and again is None, "vicini salvati, richiesti al massimo ogni 6 ore")
+    # percorsi in rubrica: Rip-Valle via Rip-Monte, Alice via Rip-Monte → Rip-Valle
+    mesh.raw[REP2]["out_path"] = REP[:2]
+    mesh.raw[ALICE].update(out_path=REP[:2] + REP2[:2], out_path_len=2)
     net = v.get("/api/network").json()
     kinds = sorted(link["kind"] for link in net["links"])
     nb = next(link for link in net["links"] if link["kind"] == "neighbour")
     check(net["gateway"]["name"] == "Casa" and len(net["nodes"]) == 3, "nodi con posizione e gateway")
-    check(kinds == ["direct", "neighbour"] and {nb["a"], nb["b"]} == {"Rip-Monte", "Rip-Valle"} and nb["snr"] == 6.25,
-          "collegamenti: vicini con SNR e nodi sentiti dal gateway (vicino sconosciuto ignorato)")
+    check(kinds == ["direct", "neighbour", "path"] and {nb["a"], nb["b"]} == {"Rip-Monte", "Rip-Valle"} and nb["snr"] == 6.25,
+          "collegamenti: vicini con SNR, nodi sentiti dal gateway e percorsi (vicino sconosciuto ignorato)")
+    pa = next(link for link in net["links"] if link["kind"] == "path")
+    dr = next(link for link in net["links"] if link["kind"] == "direct")
+    check({pa["a"], pa["b"]} == {"Rip-Valle", "Alice"} and pa["routes"] == ["Alice"]
+          and dr["routes"] == nb["routes"] == ["Alice", "Rip-Valle"] and net["hidden"] == [],
+          "percorsi: ogni tratto una volta sola, con le destinazioni che lo usano")
+    mesh.raw[ALICE].update(out_path_len=-1)
+    mesh.raw[ALICE].pop("out_path")
+    mesh.raw[REP2].pop("out_path")
     check(anon.get("/api/network").status_code == 401, "mappa della rete con login")
     check(c.post("/api/network/neighbours").json()["result"] == {"Rip-Monte": True}, "aggiornamento vicini dalla pagina")
     db.delete_repeater("Rip-Monte")
