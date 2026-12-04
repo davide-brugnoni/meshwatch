@@ -42,7 +42,7 @@ export const covLayer = L.layerGroup();     // copertura (solo con login)
 export const layersCtl = L.control.layers(BASES, {}).addTo(map);
 map.on('baselayerchange', e => { try { localStorage.setItem('baseLayer', e.name); } catch (err) { } });
 // livelli facoltativi: la scelta resta nel browser
-const SAVED = [[netLayer, 'netLayer'], [covLayer, 'covLayer'], [routeLayer, 'routeLayer']];
+const SAVED = [[covLayer, 'covLayer'], [routeLayer, 'routeLayer']];
 map.on('overlayadd', e => {
   const s = SAVED.find(x => x[0] === e.layer); if (s) try { localStorage.setItem(s[1], '1'); } catch (err) { }
   if (e.layer === netLayer) loadNetwork();
@@ -54,6 +54,34 @@ map.on('overlayremove', e => {
   if (e.layer === covLayer) covLegend.remove();
   refreshLegend();
 });
+
+// ---------- cosa mostra la mappa: i dispositivi (tracce, percorsi, copertura) oppure la rete MeshCore
+// (nodi e collegamenti). Una cosa alla volta: i livelli non si sovrappongono. La scelta resta nel browser.
+export let mapMode = 'trk';
+let netFitted = false;
+export function setMapMode(mode) {
+  if (!me || me.role === 'guest') mode = 'trk';
+  [routeLayer, covLayer, netLayer].forEach(l => { layersCtl.removeLayer(l); map.removeLayer(l); });
+  covLegend.remove();
+  mapMode = mode;
+  document.body.classList.toggle('map-net', mode === 'net');
+  document.querySelectorAll('#map-mode button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
+  try { localStorage.setItem('mapMode', mode); } catch (e) { }
+  const saved = (k, def) => { try { const v = localStorage.getItem(k); return v == null ? def : v === '1'; } catch (e) { return def; } };
+  if (mode === 'net') {
+    map.removeLayer(trackLayer);
+    netLayer.addTo(map);
+    loadNetwork();
+  } else {
+    trackLayer.addTo(map);
+    if (me && me.role !== 'guest') {   // i livelli dei dispositivi dal menu dei livelli (overlayadd li carica)
+      layersCtl.addOverlay(routeLayer, 'Percorsi'); if (saved('routeLayer', true)) routeLayer.addTo(map);
+      layersCtl.addOverlay(covLayer, 'Copertura'); if (saved('covLayer', false)) covLayer.addTo(map);
+    }
+  }
+  refreshLegend();
+}
+document.querySelectorAll('#map-mode button').forEach(b => { b.onclick = () => { if (b.dataset.mode !== mapMode) setMapMode(b.dataset.mode); }; });
 
 // pulsante sulla mappa: un'icona SVG, un'etichetta per i lettori di schermo
 function mapButton(cls, title, svg, onClick, position = 'topleft') {
@@ -276,6 +304,9 @@ export async function loadNetwork() {
   });
   netHidden = n.hidden || [];
   refreshLegend();
+  // la prima volta inquadra la rete: gateway e nodi con posizione
+  const pts = n.nodes.map(c => [c.lat, c.lon]).concat(n.gateway ? [[n.gateway.lat, n.gateway.lon]] : []);
+  if (!netFitted && pts.length > 1) { map.fitBounds(pts, { padding: [40, 40], maxZoom: 13 }); netFitted = true; }
   const icon = cls => L.divIcon({ className: 'node-ic ' + cls, html: '<span></span>', iconSize: [18, 18] });
   n.nodes.forEach(c => {
     L.marker([c.lat, c.lon], { icon: icon(NODE_CLS[c.type] || 'oth'), title: c.name, alt: c.name })
@@ -345,11 +376,14 @@ const lgIcon = (cls, text) => el('div', { className: 'lg' }, el('span', { classN
 export function refreshLegend() {
   const panel = $('legend-panel');
   if (!panel || panel.hidden) return;
-  const parts = [el('b', { textContent: 'Dispositivi' })];
-  if (!lastTrackers.length) parts.push(el('div', { className: 'lg muted', textContent: 'nessun dispositivo' }));
-  lastTrackers.forEach(t => parts.push(lgLine(t.color, t.label)));
-  parts.push(el('div', { className: 'lg' }, el('i', { className: 'pt last' }), 'ultima posizione'),
-    el('div', { className: 'lg' }, el('i', { className: 'pt' }), 'posizioni precedenti (tocca per i dettagli)'));
+  const parts = [];
+  if (map.hasLayer(trackLayer)) {
+    parts.push(el('b', { textContent: 'Dispositivi' }));
+    if (!lastTrackers.length) parts.push(el('div', { className: 'lg muted', textContent: 'nessun dispositivo' }));
+    lastTrackers.forEach(t => parts.push(lgLine(t.color, t.label)));
+    parts.push(el('div', { className: 'lg' }, el('i', { className: 'pt last' }), 'ultima posizione'),
+      el('div', { className: 'lg' }, el('i', { className: 'pt' }), 'posizioni precedenti (tocca per i dettagli)'));
+  }
   if (map.hasLayer(routeLayer)) parts.push(lgLine('#c9cfcc', 'percorso dell\'ultima risposta (via ripetitori)', true));
   if (map.hasLayer(netLayer)) {
     parts.push(el('b', { textContent: 'Rete MeshCore' }),
@@ -361,7 +395,8 @@ export function refreshLegend() {
     if (netHidden.length) parts.push(el('div', { className: 'lg muted', textContent: `non disegnati (senza posizione o sconosciuti): ${netHidden.slice(0, 5).join(', ')}${netHidden.length > 5 ? ` e altri ${netHidden.length - 5}` : ''}` }));
   }
   if (map.hasLayer(covLayer)) parts.push(el('b', { textContent: 'Copertura' }), el('div', { className: 'lg muted', textContent: 'colori e periodo nel riquadro in basso a sinistra' }));
-  if (me && me.role !== 'guest') parts.push(el('div', { className: 'lg muted', textContent: 'Altri livelli dal pulsante dei livelli qui sopra.' }));
+  if (me && me.role !== 'guest') parts.push(el('div', { className: 'lg muted', textContent: mapMode === 'net'
+    ? 'Le tracce dei dispositivi da «Dispositivi», in alto.' : 'Percorsi e copertura dal pulsante dei livelli; nodi e collegamenti da «Rete», in alto.' }));
   panel.replaceChildren(...parts);
   fitLegend();
 }
@@ -370,7 +405,8 @@ export function fitLegend() {
   const panel = $('legend-panel');
   if (!panel || panel.hidden) return;
   const box = map.getContainer().getBoundingClientRect(), top = panel.getBoundingClientRect().top;
-  const below = isPhone() ? 80 : 30;
+  const sum = parseFloat(getComputedStyle($('mapwrap')).getPropertyValue('--sum-h')) || 44;
+  const below = isPhone() && mapMode === 'trk' ? sum + 36 : 30;
   panel.style.setProperty('--legend-max', Math.max(120, Math.floor(box.bottom - top - below)) + 'px');
 }
 map.on('resize', fitLegend);

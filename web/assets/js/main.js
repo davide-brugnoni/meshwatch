@@ -2,7 +2,7 @@
 // È il modulo d'ingresso (unico <script type="module"> della pagina): importa gli altri
 // e collega con `hooks` le funzioni che i moduli più in basso chiamano verso l'alto.
 import { $, me, setMe, setState, state, live, setLiveFlag, hooks, api, toast, showLogin } from './core.js';
-import { map, isPhone, layersCtl, netLayer, covLayer, routeLayer, loadNetwork, loadCoverage, useTileCache } from './map.js';
+import { map, isPhone, setMapMode, loadNetwork, loadCoverage, useTileCache } from './map.js';
 import { render, resetFit } from './nodes.js';
 import { chatPollSoon, loadChat, setUnread } from './chat.js';
 import * as admin from './admin.js';
@@ -123,12 +123,8 @@ async function init() {
   let r = null; try { r = localStorage.getItem('range'); } catch (e) { }
   if (r && [...$('range').options].some(o => o.value === r) && (r !== 'custom' || custom)) $('range').value = r;
   prevRange = $('range').value; showCustomLabel();
-  if (!guest) {
-    const saved = (k, def) => { try { const v = localStorage.getItem(k); return v == null ? def : v === '1'; } catch (e) { return def; } };
-    layersCtl.addOverlay(netLayer, 'Rete MeshCore'); if (saved('netLayer', false)) netLayer.addTo(map);
-    layersCtl.addOverlay(covLayer, 'Copertura'); if (saved('covLayer', false)) covLayer.addTo(map);
-    layersCtl.addOverlay(routeLayer, 'Percorsi'); if (saved('routeLayer', true)) routeLayer.addTo(map);
-  }
+  let mode = 'trk'; try { mode = localStorage.getItem('mapMode') === 'net' ? 'net' : 'trk'; } catch (e) { }
+  setMapMode(mode);
   await refresh();
   if (me.role === 'admin' && location.hash === '#gestione') setTab('admin');
   else if (location.hash === '#chat' && !guest) setTab('chat');

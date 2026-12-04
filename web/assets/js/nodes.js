@@ -1,7 +1,7 @@
 // MeshWatch — colonna dei nodi: dispositivi, ripetitori, terminale
 import { $, el, me, state, hooks, api, post, put, del, action, ask, undoable, toast, isBusy, setBusy, menuButton, emptyState,
   fmtAgo, fmtDT, fmtTs, fmtUp, mapsUrl, dot, swatch } from './core.js';
-import { map, isPhone, lastMarkers, drawRoutes, redrawTracks, refreshLegend, routeText, setShowLast } from './map.js';
+import { map, isPhone, lastMarkers, drawRoutes, redrawTracks, refreshLegend, routeText, setShowLast, mapMode, setMapMode } from './map.js';
 // ---------- vista mappa
 // grafici di ripetitori e gateway: una metrica scelta (ricordata nel browser).
 // I contatori (pacchetti, airtime) crescono di continuo: si mostra la differenza tra due
@@ -146,6 +146,7 @@ export const statusBadge = (t, withAge = true) => {
 export function focusTracker(t) {
   const p = t.last_position; if (!p) return;
   if (isPhone()) hooks.setTab('map');
+  if (mapMode !== 'trk') setMapMode('trk');
   map.setView([p.lat, p.lon], Math.max(map.getZoom(), 15));
   const m = lastMarkers[t.id]; if (m) setTimeout(() => m.openPopup(), 80);
 }
@@ -217,13 +218,16 @@ export function render() {
   // riepilogo sopra la mappa (telefono)
   $('map-summary').replaceChildren(...s.trackers.map(t => {
     const p = t.last_position, st = trackerStatus(t);
-    const b = el('button', { title: st.tip }, swatch(t.color), t.label, el('span', { className: 'sdot ' + st.cls, ariaHidden: 'true' }),
+    const b = el('button', { title: st.tip }, swatch(t.color), el('span', { className: 'lbl', textContent: t.label }), el('span', { className: 'sdot ' + st.cls, ariaHidden: 'true' }),
       el('small', { textContent: p ? fmtAgo(p.ts) : 'nessuna posizione' }));
     b.setAttribute('aria-label', `${t.label}: ${st.text}, ${p ? 'posizione ' + fmtAgo(p.ts) : 'nessuna posizione'}`);
     b.onclick = () => p ? focusTracker(t) : hooks.setTab('list');
     return b;
   }));
 
+  // l'avviso "nessuna posizione" e la legenda stanno sopra i riquadri, che possono andare su due righe
+  const sumH = $('map-summary').offsetHeight;   // 0 con la mappa nascosta: resta il valore di prima
+  if (sumH) $('mapwrap').style.setProperty('--sum-h', sumH + 'px');
   // tracce
   setShowLast(!(s.range && s.range.until));
   $('map-empty').dataset.range = JSON.stringify(s.range || null);
