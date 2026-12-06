@@ -22,7 +22,7 @@ const ST_COLORS = { good: '#30d158', warn: '#ffd60a', serious: '#ff9f0a', crit: 
 
 let stats = null, statsAt = 0, statsTimer = null, statsBusy = false;
 const stView = { nodeFilter: 'all', nodeSort: { key: 'last_seen', asc: false }, cmpSort: { key: 'name', asc: true },
-  nodesAll: false, linksAll: false };
+  nodesAll: false, linksAll: false, topoAll: false };
 
 // ---------- tooltip unico per tutti i grafici (mouse e dito)
 const tipEl = $('st-tip');
@@ -486,11 +486,18 @@ function renderTopology(t) {
   const out = [el('p', { className: 'st-batt-line' }, `Collegamenti noti: ${fmtN(t.links)} tra ${fmtN(t.nodes)} nodi raggiungibili (${fmtN(t.relays)} ripetitori).`)];
   if (!t.critical.length) out.push(el('p', { className: 'st-batt-line' }, el('strong', { textContent: '✓ Nessun punto critico' }),
     t.links ? ': ogni nodo noto ha almeno due strade verso il gateway, oppure ci arriva direttamente.' : ': ancora pochi collegamenti noti (vicini dei ripetitori e percorsi della rubrica).'));
-  else out.push(...t.critical.map(c => el('div', { className: 'st-rep' },
+  // pochi punti critici alla volta: il riquadro resta alto più o meno come quello dei collegamenti accanto
+  const TOPO_LIMIT = 4, crit = stView.topoAll ? t.critical : t.critical.slice(0, TOPO_LIMIT);
+  if (t.critical.length) out.push(...crit.map(c => el('div', { className: 'st-rep' },
     el('div', { className: 'st-rep-head' }, el('b', {}, c.name),
       el('span', { className: 'st-state' }, el('strong', { textContent: `${c.isolates_n} nod${c.isolates_n === 1 ? 'o' : 'i'}` }), ' resterebbero isolati')),
     el('p', { className: 'st-batt-line muted' }, c.isolates.slice(0, 20).join(', ') + (c.isolates.length > 20 ? ` e altri ${c.isolates.length - 20}` : '')),
     c.routes_n ? el('p', { className: 'st-batt-line' }, `${c.routes_n} percorsi della rubrica passano da qui`) : null)));
+  if (t.critical.length > TOPO_LIMIT) {
+    const more = el('button', { className: 'small st-more', textContent: stView.topoAll ? 'Mostra meno' : `Mostra tutti (${t.critical.length})` });
+    more.onclick = () => { stView.topoAll = !stView.topoAll; renderTopology(t); };
+    out.push(more);
+  }
   if (t.busiest && t.busiest.length) out.push(el('p', { className: 'st-batt-line' }, 'Ripetitori più usati nei percorsi: ',
     t.busiest.map(b => `${b.name} (${b.routes})`).join(', ')));
   if (t.ambiguous && t.ambiguous.length) out.push(el('p', { className: 'note warn' },
@@ -504,7 +511,7 @@ function renderLinks(list) {
     box.replaceChildren(el('p', { className: 'muted', textContent: 'Ancora nessun dato: i vicini dei ripetitori si leggono ogni 6 ore (o da Gestione → Rete → Aggiorna mappa della rete) e il segnale dei nodi sentiti direttamente arriva con i loro advert.' }));
     return;
   }
-  const LIMIT = 10, shown = stView.linksAll ? list : list.slice(0, LIMIT);
+  const LIMIT = 6, shown = stView.linksAll ? list : list.slice(0, LIMIT);
   const rows = shown.map(l => {
     const d = l.delta;
     const delta = d == null ? el('span', { textContent: 'nessun confronto (serve una settimana di dati)' })
