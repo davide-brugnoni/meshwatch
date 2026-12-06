@@ -103,6 +103,10 @@ class RestoreIn(BaseModel):
 class ReportIn(BaseModel):
     enabled: bool
     time: str = Field("21:00", pattern=r"^\d{1,2}[:.]\d{2}$")
+    # riepilogo settimanale della rete: acceso, giorno (0 = lunedì) e ora
+    weekly: bool | None = None
+    weekly_day: int | None = Field(None, ge=0, le=6)
+    weekly_time: str | None = Field(None, pattern=r"^\d{1,2}[:.]\d{2}$")
 
 
 class BatteryAlertsIn(BaseModel):

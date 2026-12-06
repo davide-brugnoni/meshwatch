@@ -46,6 +46,7 @@ COMMANDS = [
     ("aggiorna", "interroga subito i ripetitori"),
     ("sistema", "stato del Raspberry, della radio e del database"),
     ("riepilogo", "riepilogo della giornata; /riepilogo 21:00 ogni sera, /riepilogo no"),
+    ("settimana", "la settimana della rete confrontata con quella prima"),
     ("intervallo", "ogni quanti minuti chiedere la posizione: /intervallo 30"),
     ("pausa", "sospende il tracciamento"),
     ("riprendi", "riattiva il tracciamento"),

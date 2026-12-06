@@ -68,6 +68,7 @@ class Bot(DevicesMixin, NetworkMixin, ManageMixin):
         a.add_handler(CommandHandler("mappa", self._with_days("map", 1)))
         a.add_handler(CommandHandler("sistema", self.system_cmd))
         a.add_handler(CommandHandler("riepilogo", self.report_cmd))
+        a.add_handler(CommandHandler("settimana", self.weekly_cmd))
 
         a.add_handler(CommandHandler("segui", self.follow))
         a.add_handler(CommandHandler("basta", self.unfollow))

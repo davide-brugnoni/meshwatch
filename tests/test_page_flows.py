@@ -205,6 +205,40 @@ def main():
         check(p.locator("#st-nfilter .on").get_attribute("data-f") == "new", "statistiche: clic su Nuovi filtra i nodi nuovi")
         p.click("#st-kpi .kpi:has-text('Spariti')")
         check(p.locator("#st-nfilter .on").get_attribute("data-f") == "gone", "statistiche: clic su Spariti filtra i nodi spariti")
+        p.click("#st-nfilter [data-f=all]")
+        # nodi attivi al giorno divisi per tipo, canale e distanze
+        check(p.locator("#st-trend svg g.stack").count() >= 7 and "nuovi" in p.inner_text("#st-trend .st-legend"),
+              "statistiche: nodi attivi al giorno divisi in ripetitori, altri e nuovi")
+        check(p.locator("#st-channel, #st-dist").count() == 2, "statistiche: riquadri canale e distanze")
+        # dettaglio di un nodo: clic sul nome, grafici, chiusura
+        name = p.locator("#st-nodes .st-nlink").first.inner_text().split("\n")[0]
+        p.locator("#st-nodes .st-nlink").first.click()
+        p.wait_for_selector("#dlg-node[open] #nd-body .st-kv")
+        p.wait_for_selector("#nd-body svg.st-svg")
+        check(name in p.inner_text("#nd-title") and "Advert in 30 giorni" in p.inner_text("#nd-body"),
+              "dettaglio del nodo: si apre col clic sul nome")
+        with p.expect_download() as dl:
+            p.click("#nd-body .nd-foot button")
+        check(dl.value.suggested_filename.startswith("meshwatch-nodo-"), "dettaglio del nodo: advert in CSV")
+        p.click("#nd-close")
+        check(not p.evaluate("document.getElementById('dlg-node').open"), "dettaglio del nodo: Chiudi")
+        # CSV della tabella dei nodi: separatore ; e intestazioni in italiano
+        with p.expect_download() as dl:
+            p.click(".st-csv[data-csv=nodes]")
+        txt = open(dl.value.path(), encoding="utf-8-sig").read()
+        check(txt.startswith("Nome;Chiave;Tipo;Primo visto") and name in txt, "CSV dei nodi pronto per Excel")
+        for kind in ("avail", "compare", "channel", "dist"):
+            with p.expect_download() as dl:
+                p.click(f".st-csv[data-csv={kind}]")
+            check(dl.value.suggested_filename.endswith(".csv"), f"CSV: {kind}")
+        # periodo unico: cambia tutte le parti e resta ricordato
+        p.select_option("#st-days", "7")
+        p.wait_for_function("document.getElementById('st-cmp-per').textContent.includes('ultimi 7 giorni')")
+        check("Advert 7g" in p.inner_text("#st-nodes thead") and "ultimi 7 giorni" in p.inner_text("#st-ch-per"),
+              "periodo unico: tabella dei nodi, confronto e canale seguono il periodo")
+        p.reload()
+        p.wait_for_selector("#trackers .trk", state="attached")
+        check(p.input_value("#st-days") == "7", "periodo ricordato dopo aver ricaricato la pagina")
         p.click("#tab-map")
 
         # ---------- cancella traccia: Annulla e poi davvero

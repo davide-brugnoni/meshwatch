@@ -576,17 +576,22 @@ export async function loadReport() {
   let r; try { r = await api('/api/telegram/report'); } catch (e) { return; }
   const f = $('form-report');
   f.enabled.checked = r.enabled; f.time.value = r.time;
-  [f.enabled, f.time, f.querySelector('.primary'), $('rep-send')].forEach(x => x.disabled = !r.telegram);
+  f.weekly.checked = !!r.weekly; f.weekly_day.value = String(r.weekly_day ?? 0); f.weekly_time.value = r.weekly_time || '09:00';
+  [f.enabled, f.time, f.weekly, f.weekly_day, f.weekly_time, f.querySelector('.primary'), $('rep-send'), $('rep-week-send')].forEach(x => x.disabled = !r.telegram);
   $('rep-off').hidden = r.telegram;
-  $('rep-state').textContent = !r.telegram ? '' : r.enabled
-    ? `Attivo: arriva ogni giorno alle ${r.time} a tutte le chat autorizzate.` : 'Spento: il riepilogo arriva solo se lo chiedi (pulsante 📝 Riepilogo del bot).';
+  const week = r.weekly ? ` Settimanale della rete: ogni ${WEEKDAYS_IT[r.weekly_day]} alle ${r.weekly_time}.` : '';
+  $('rep-state').textContent = !r.telegram ? '' : (r.enabled
+    ? `Attivo: arriva ogni giorno alle ${r.time} a tutte le chat autorizzate.` : 'Spento: il riepilogo arriva solo se lo chiedi (pulsante 📝 Riepilogo del bot).') + week;
 }
+const WEEKDAYS_IT = ['lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato', 'domenica'];
 $('form-report').onsubmit = e => {
   e.preventDefault(); const f = e.target;
-  action(f.querySelector('.primary'), () => put('/api/telegram/report', { enabled: f.enabled.checked, time: f.time.value }),
-    r => r.enabled ? `Riepilogo ogni giorno alle ${r.time}` : 'Riepilogo automatico spento').then(loadReport);
+  action(f.querySelector('.primary'), () => put('/api/telegram/report', { enabled: f.enabled.checked, time: f.time.value,
+    weekly: f.weekly.checked, weekly_day: +f.weekly_day.value, weekly_time: f.weekly_time.value }),
+  r => (r.enabled ? `Riepilogo ogni giorno alle ${r.time}` : 'Riepilogo automatico spento') + (r.weekly ? ` · settimanale il ${WEEKDAYS_IT[r.weekly_day]}` : '')).then(loadReport);
 };
 $('rep-send').onclick = e => action(e.target, () => post('/api/telegram/report/send'), 'Riepilogo inviato su Telegram');
+$('rep-week-send').onclick = e => action(e.target, () => post('/api/telegram/report/send?kind=week'), 'Riepilogo settimanale inviato su Telegram');
 $('mnt-purge').onclick = async e => {
   const b = e.currentTarget;
   if (!await ask({ title: 'Cancellare i dati vecchi?', target: `più vecchi di ${$('form-mnt').retention_days.value} giorni`, text: 'Posizioni, statistiche e messaggi oltre quel limite vengono eliminati. Non si può annullare (salvo da un backup).', ok: 'Cancella', danger: true })) return;

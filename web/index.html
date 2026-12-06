@@ -110,7 +110,7 @@
   <div class="st-bar">
     <h2>Statistiche della rete</h2>
     <span class="spacer"></span>
-    <label class="muted"><span class="st-lbl">Andamento</span> <select id="st-days" title="Periodo dell'andamento">
+    <label class="muted"><span class="st-lbl">Periodo</span> <select id="st-days" title="Periodo di grafici e tabelle (andamento, nodi, confronto, canale, distanze)">
       <option value="7">7 giorni</option><option value="30" selected>30 giorni</option><option value="90">90 giorni</option>
     </select></label>
     <span class="muted" id="st-updated" aria-live="polite"></span>
@@ -129,7 +129,7 @@
   <section class="card wide">
     <h2>Andamento della rete</h2>
     <div id="st-trend"></div>
-    <details class="help"><summary>Come si legge</summary><p>Nodi attivi: quanti nodi diversi hanno mandato almeno un advert quel giorno. Pacchetti: tutto quello che la radio del gateway ha sentito, anche i messaggi non per noi (serve un firmware companion che li inoltra: 1.7 o più recente).
+    <details class="help"><summary>Come si legge</summary><p>Nodi attivi: quanti nodi diversi hanno mandato almeno un advert quel giorno, divisi in ripetitori, altri nodi già conosciuti e nodi nuovi (sentiti per la prima volta quel giorno). Pacchetti: tutto quello che la radio del gateway ha sentito, anche i messaggi non per noi (serve un firmware companion che li inoltra: 1.7 o più recente).
       La mappa di calore mostra in quali giorni e ore la rete è più trafficata (media dei pacchetti all'ora nel periodo scelto).</p></details>
   </section>
   </div>
@@ -139,7 +139,7 @@
   <h2 class="st-gh">Nodi <small class="muted" id="st-since"></small></h2>
   <div class="st-grid">
   <section class="card wide">
-    <h2>Nodi sentiti</h2>
+    <h2>Nodi sentiti <button type="button" class="small st-csv" data-csv="nodes" title="Scarica la tabella dei nodi (CSV, si apre con Excel)">CSV</button></h2>
     <div class="st-rank" id="st-rank"></div>
     <div class="ctc-tools st-tools">
       <div class="metric-tabs" id="st-nfilter">
@@ -149,7 +149,7 @@
       <select id="st-ntype" aria-label="Tipo di nodo"><option value="">tutti i tipi</option><option value="fav">★ solo preferiti</option><option>companion</option><option>ripetitore</option><option>room server</option><option>sensore</option></select>
     </div>
     <div class="st-table-wrap" id="st-nodes"></div>
-    <details class="help"><summary>Come funziona</summary><p>Ogni advert sentito dal gateway aggiorna lo storico: prima e ultima volta, quanti advert, salti e segnale (SNR e RSSI sono quelli dell'ultimo tratto, verso il gateway). Nuovi: comparsi negli ultimi 7 giorni. Spariti: non si sentono da più delle ore impostate in Gestione → Telegram → Avvisi nodi.
+    <details class="help"><summary>Come funziona</summary><p>Ogni advert sentito dal gateway aggiorna lo storico: prima e ultima volta, quanti advert, salti e segnale (SNR e RSSI sono quelli dell'ultimo tratto, verso il gateway). Distanza: in linea d'aria dal gateway, per i nodi che annunciano la posizione (serve anche la posizione del gateway, in Gestione → Rete). Un clic su un nodo apre il suo dettaglio: segnale nel tempo, advert al giorno, ore in cui si sente, salti e chi lo ritrasmette. Nuovi: comparsi negli ultimi 7 giorni. Spariti: non si sentono da più delle ore impostate in Gestione → Telegram → Avvisi nodi.
       I contatti già in rubrica al primo avvio entrano nello storico senza contare come nuovi.</p></details>
   </section>
   </div>
@@ -165,7 +165,7 @@
       Molti riavvii su un ripetitore solare o con la batteria bassa fanno pensare a cali di tensione; rumore alto a un'interferenza vicina.</p></details>
   </section>
   <section class="card wide">
-    <h2>Disponibilità dei ripetitori</h2>
+    <h2>Disponibilità dei ripetitori <button type="button" class="small st-csv" data-csv="avail" title="Scarica la disponibilità giorno per giorno (CSV)">CSV</button></h2>
     <div id="st-avail"></div>
     <details class="help"><summary>Come si legge</summary><p>Percentuale di giri dei ripetitori in cui il ripetitore ha risposto alla richiesta di stato. I quadretti sono gli ultimi 30 giorni (uno al giorno) e la striscia sotto le ultime 48 ore (una tacca all'ora): verde sempre raggiungibile, giallo qualche risposta persa, arancione metà o più perse, rosso mai, grigio nessuna richiesta.</p></details>
   </section>
@@ -177,9 +177,9 @@
       Per i ripetitori solari, con la previsione attiva (Gestione → Rete → Ripetitori solari e meteo), MeshWatch impara quanto si ricarica la batteria per ogni kWh/m² di sole e, con l'irraggiamento previsto da Open-Meteo, stima la tensione dei prossimi giorni (linea tratteggiata).</p></details>
   </section>
   <section class="card wide">
-    <h2>Confronto tra ripetitori (24 ore)</h2>
+    <h2>Confronto tra ripetitori <small class="muted st-per" id="st-cmp-per"></small> <button type="button" class="small st-csv" data-csv="compare" title="Scarica il confronto (CSV)">CSV</button></h2>
     <div class="st-table-wrap" id="st-compare"></div>
-    <details class="help"><summary>Come si legge</summary><p>Valori medi delle ultime 24 ore. Il valore peggiore di ogni colonna è segnato con ▲: rumore alto, SNR o RSSI bassi, molti duplicati o errori, airtime alto (il ripetitore è carico) o coda di trasmissione piena. Clic sull'intestazione per ordinare.</p></details>
+    <details class="help"><summary>Come si legge</summary><p>Valori medi del periodo scelto in alto. Il valore peggiore di ogni colonna è segnato con ▲: rumore alto, SNR o RSSI bassi, molti duplicati o errori, airtime alto (il ripetitore è carico) o coda di trasmissione piena. Clic sull'intestazione per ordinare.</p></details>
   </section>
   </div>
   </div>
@@ -187,6 +187,19 @@
   <div class="st-group" id="stg-net">
   <h2 class="st-gh">Rete e collegamenti</h2>
   <div class="st-grid">
+  <section class="card wide">
+    <h2>Occupazione del canale <small class="muted st-per" id="st-ch-per"></small> <button type="button" class="small st-csv" data-csv="channel" title="Scarica l'occupazione del canale ora per ora (CSV)">CSV</button></h2>
+    <div id="st-channel"></div>
+    <details class="help"><summary>Come si legge</summary><p>Canale occupato: la parte del tempo in cui la radio del gateway riceve o trasmette, cioè quanto è affollata la frequenza vista da casa. Sopra il 20–30% i pacchetti iniziano a scontrarsi e a perdersi.
+      Limite di trasmissione (duty cycle): in Europa ogni radio può trasmettere solo per una parte del tempo, che dipende dalla banda: 10% tra 869,4 e 869,65 MHz (quella di MeshCore in Europa), 1% nel resto della banda 868 MHz. Per ogni radio (gateway e ripetitori configurati) si vede la trasmissione media e quella dell'ora peggiore, che è quella che conta per il limite. Con <span class="mono">duty_cycle_pct</span> nel config si imposta un limite diverso (0 = nessun limite).
+      Duplicati: i pacchetti che i ripetitori ricevono più volte da strade diverse e scartano. Tanti duplicati vogliono dire tanti ripetitori che si sentono tra loro: il flood spreca tempo di canale.</p></details>
+  </section>
+  <section class="card wide">
+    <h2>Distanze <small class="muted st-per" id="st-dist-per"></small> <button type="button" class="small st-csv" data-csv="dist" title="Scarica i collegamenti con la loro lunghezza (CSV)">CSV</button></h2>
+    <div id="st-dist"></div>
+    <details class="help"><summary>Come si legge</summary><p>Lunghezza in linea d'aria dei collegamenti radio di cui si conoscono le posizioni dei due capi: nodi sentiti direttamente dal gateway, vicini dei ripetitori configurati e tratti letti nel percorso dei pacchetti (chi ha ritrasmesso a chi). Il grafico mette a confronto distanza e segnale: un collegamento corto con l'SNR basso fa pensare a un ostacolo, a un'antenna messa male o a un cavo da controllare; uno lungo con l'SNR alto è un ottimo punto della rete.
+      Le posizioni vengono dagli advert dei nodi e dalla rubrica; quella del gateway dalla sua configurazione (Gestione → Rete).</p></details>
+  </section>
   <section class="card">
     <h2>Punti critici della rete</h2>
     <div id="st-topo"></div>
@@ -383,14 +396,21 @@
     <form class="edit" id="form-report">
       <label class="switch"><input type="checkbox" name="enabled"> Invia ogni giorno</label>
       <label>Ora di invio <input type="time" name="time" value="21:00" required></label>
+      <label class="switch"><input type="checkbox" name="weekly"> Riepilogo settimanale della rete</label>
+      <label>Ogni <select name="weekly_day" aria-label="Giorno del riepilogo settimanale">
+        <option value="0">lunedì</option><option value="1">martedì</option><option value="2">mercoledì</option><option value="3">giovedì</option>
+        <option value="4">venerdì</option><option value="5">sabato</option><option value="6">domenica</option></select>
+        alle <input type="time" name="weekly_time" value="09:00" required aria-label="Ora del riepilogo settimanale"></label>
       <div class="formacts">
         <button class="primary">Salva</button>
         <button type="button" id="rep-send">Invia ora</button>
+        <button type="button" id="rep-week-send">Invia la settimana ora</button>
       </div>
     </form>
     <p class="note" id="rep-state"></p>
     <details class="help"><summary>Cosa contiene</summary><p>Arriva a tutte le chat autorizzate: km percorsi, risposte e batteria di ogni dispositivo nelle ultime 24 ore con l'ultima posizione, stato dei ripetitori e del Raspberry, e la mappa della giornata.
-      Se all'ora scelta il Raspberry era spento, arriva appena riparte (entro mezz'ora). Si può cambiare anche dal bot: <span class="mono">/riepilogo 21:00</span> oppure <span class="mono">/riepilogo no</span>.</p></details>
+      Se all'ora scelta il Raspberry era spento, arriva appena riparte (entro mezz'ora). Si può cambiare anche dal bot: <span class="mono">/riepilogo 21:00</span> oppure <span class="mono">/riepilogo no</span>.</p>
+      <p>Il riepilogo settimanale mette a confronto gli ultimi 7 giorni della rete con i 7 prima: nodi attivi, nuovi e spariti, advert e pacchetti, occupazione del canale e trasmissione delle radio rispetto al limite, disponibilità e batteria dei ripetitori, collegamenti peggiorati e il collegamento più lungo, con il grafico della rete. Si chiede anche al bot con <span class="mono">/settimana</span>.</p></details>
   </section>
   <section class="card">
     <h2>Grafici negli avvisi</h2>
@@ -676,6 +696,10 @@
     <span class="note warn" id="range-err" role="alert"></span>
     <div class="dlg-acts"><button value="cancel" formnovalidate>Annulla</button><button value="ok" class="primary">Mostra</button></div>
   </form>
+</dialog>
+<dialog id="dlg-node" class="st-node" aria-labelledby="nd-title">
+  <div class="nd-head"><h3 id="nd-title">Nodo</h3><button type="button" id="nd-close" class="small" aria-label="Chiudi">Chiudi</button></div>
+  <div id="nd-body"></div>
 </dialog>
 <div id="st-tip" role="tooltip" hidden></div>
 <div id="msg-note" role="status" aria-live="polite" hidden></div>

@@ -1,4 +1,4 @@
-"""MeshWatch — bot Telegram, gestione: sistema, riepilogo giornaliero, aggiornamento, firmware e backup."""
+"""MeshWatch — bot Telegram, gestione: sistema, riepilogo giornaliero e settimanale, aggiornamento, firmware e backup."""
 import asyncio
 import time
 from datetime import datetime, timedelta
@@ -159,21 +159,57 @@ class ManageMixin:
         return sched.strftime("%Y-%m-%d") if now - sched < timedelta(minutes=REPORT_WINDOW_MIN) else None
 
     async def report_tick(self, now=None):
+        sent = await self.weekly_tick(now)
         when = self.report_time()
         day = self.report_slot(when, now) if when else None
         if not day or self.core.db.get("tg_report_last") == day:
-            return False
+            return sent
         self.core.db.set("tg_report_last", day)
         await self.report_all()
         return True
 
-    async def report_all(self):
-        """Riepilogo a tutte le chat autorizzate (ogni giorno, o dalla pagina con "Invia ora")."""
+    async def weekly_tick(self, now=None):
+        """Riepilogo settimanale della rete nel giorno e all'ora scelti (entro mezz'ora, come quello giornaliero)."""
+        w = self.core.weekly_settings()
+        if not w["weekly"]:
+            return False
+        day = self.report_slot(w["weekly_time"], now)
+        if not day or datetime.strptime(day, "%Y-%m-%d").weekday() != w["weekly_day"] \
+                or self.core.db.get("tg_weekly_last") == day:
+            return False
+        self.core.db.set("tg_weekly_last", day)
+        await self.report_all("week")
+        return True
+
+    async def report_all(self, kind="day"):
+        """Riepilogo a tutte le chat autorizzate (ogni giorno o settimana, o dalla pagina con "Invia ora")."""
+        send = self.send_weekly if kind == "week" else self.send_report
         for cid in self.allowed:
             try:
-                await self.send_report(_Chat(self.app.bot, cid))
+                await send(_Chat(self.app.bot, cid))
             except Exception as e:
                 log.warning("Riepilogo non inviato a %s: %s", cid, e)
+
+    # ---------- riepilogo settimanale della rete
+    async def send_weekly(self, chat):
+        contacts = self.core.mesh.contacts() if self.core.mesh.connected else []
+        text = await asyncio.to_thread(self.core.netstats.weekly_text, contacts)
+        await chat.send_message(text, disable_web_page_preview=True)
+        if charts.available():
+            try:
+                await self.send_chart(chat, "n", "rete", 7)
+            except Exception as e:
+                log.warning("Grafico del riepilogo settimanale non inviato: %s", e)
+
+    async def weekly_cmd(self, update: Update, ctx):
+        if not self.ok(update):
+            return
+        await self.send_weekly(update.effective_chat)
+        w = self.core.weekly_settings()
+        days = ["lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica"]
+        await update.effective_message.reply_text(
+            f"Riepilogo settimanale automatico: ogni {days[w['weekly_day']]} alle {w['weekly_time']}." if w["weekly"]
+            else "Riepilogo settimanale automatico spento: si accende dalla pagina (Gestione → Telegram).")
 
     async def report_loop(self):
         while True:
