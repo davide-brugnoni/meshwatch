@@ -22,7 +22,7 @@ const ST_COLORS = { good: '#30d158', warn: '#ffd60a', serious: '#ff9f0a', crit: 
 
 let stats = null, statsAt = 0, statsTimer = null, statsBusy = false;
 const stView = { nodeFilter: 'all', nodeSort: { key: 'last_seen', asc: false }, cmpSort: { key: 'name', asc: true },
-  nodesAll: false, linksAll: false };
+  nodesAll: false, linksAll: false, topoAll: false };
 
 // ---------- tooltip unico per tutti i grafici (mouse e dito)
 const tipEl = $('st-tip');
@@ -187,7 +187,7 @@ const stChart = (title, sub, body) => el('div', { className: 'st-chart' }, el('h
   sub ? el('p', { className: 'muted', textContent: sub }) : null, body);
 
 // ---------- tabella ordinabile; col.worse = 'high' | 'low' segna il valore peggiore della colonna
-function sortTable(cols, rows, sort, onSort) {
+function sortTable(cols, rows, sort, onSort, limit = Infinity) {
   const col = cols.find(c => c.k === sort.key) || cols[0];
   const get = c => r => c.sortv ? c.sortv(r) : r[c.k];
   const g = get(col);
@@ -211,7 +211,7 @@ function sortTable(cols, rows, sort, onSort) {
     th.onclick = () => { onSort(c.k === sort.key ? { key: c.k, asc: !sort.asc } : { key: c.k, asc: !!c.ascFirst }); };
     return th;
   }));
-  const body = sorted.map(r => el('tr', {}, ...cols.map(c => {
+  const body = sorted.slice(0, limit).map(r => el('tr', {}, ...cols.map(c => {
     const v = r[c.k], td = el('td', { className: (c.num ? 'num ' : '') + (c.cls || '') });
     if (c.k in worst && v === worst[c.k]) { td.classList.add('worst'); td.title = 'Valore peggiore tra i ripetitori'; }
     const out = c.f ? c.f(r) : v == null ? '—' : String(v);
@@ -343,16 +343,19 @@ function renderNodes() {
     { k: 'snr', t: 'SNR', num: true, f: n => n.snr == null ? '—' : fmtN(n.snr, 1) + ' dB' },
     { k: 'rssi', t: 'RSSI', num: true, f: n => n.rssi == null ? '—' : fmtN(n.rssi) + ' dBm' },
   ];
-  const LIMIT = 150, shown = stView.nodesAll ? rows : rows.slice(0, LIMIT);
+  const LIMIT = 8;   // il resto si apre col pulsante: la sezione resta corta
   const box = $('st-nodes');
   if (!rows.length) {
     box.replaceChildren(el('p', { className: 'muted', textContent: !all.length ? 'Ancora nessun nodo: lo storico si riempie man mano che il gateway sente gli advert.'
       : f === 'new' ? 'Nessun nodo nuovo negli ultimi 7 giorni.' : f === 'gone' ? 'Nessun nodo sparito.' : 'Nessun nodo corrisponde alla ricerca.' }));
     return;
   }
-  const table = sortTable(cols, shown, stView.nodeSort, s => { stView.nodeSort = s; renderNodes(); });
+  const table = sortTable(cols, rows, stView.nodeSort, s => { stView.nodeSort = s; renderNodes(); }, stView.nodesAll ? Infinity : LIMIT);
   const more = rows.length > LIMIT ? el('button', { className: 'small st-more', textContent: stView.nodesAll ? 'Mostra meno' : `Mostra tutti (${rows.length})` }) : null;
-  if (more) more.onclick = () => { stView.nodesAll = !stView.nodesAll; renderNodes(); };
+  if (more) more.onclick = () => {
+    stView.nodesAll = !stView.nodesAll; renderNodes();
+    if (!stView.nodesAll) box.closest('section').scrollIntoView({ block: 'nearest' });   // chiudendo, non restare in fondo alla pagina
+  };
   box.replaceChildren(table, more || '');
 }
 document.querySelectorAll('#st-nfilter button').forEach(b => b.onclick = () => { if (stats) nodeFilter(b.dataset.f); });
@@ -483,11 +486,18 @@ function renderTopology(t) {
   const out = [el('p', { className: 'st-batt-line' }, `Collegamenti noti: ${fmtN(t.links)} tra ${fmtN(t.nodes)} nodi raggiungibili (${fmtN(t.relays)} ripetitori).`)];
   if (!t.critical.length) out.push(el('p', { className: 'st-batt-line' }, el('strong', { textContent: '✓ Nessun punto critico' }),
     t.links ? ': ogni nodo noto ha almeno due strade verso il gateway, oppure ci arriva direttamente.' : ': ancora pochi collegamenti noti (vicini dei ripetitori e percorsi della rubrica).'));
-  else out.push(...t.critical.map(c => el('div', { className: 'st-rep' },
+  // pochi punti critici alla volta: il riquadro resta alto più o meno come quello dei collegamenti accanto
+  const TOPO_LIMIT = 4, crit = stView.topoAll ? t.critical : t.critical.slice(0, TOPO_LIMIT);
+  if (t.critical.length) out.push(...crit.map(c => el('div', { className: 'st-rep' },
     el('div', { className: 'st-rep-head' }, el('b', {}, c.name),
       el('span', { className: 'st-state' }, el('strong', { textContent: `${c.isolates_n} nod${c.isolates_n === 1 ? 'o' : 'i'}` }), ' resterebbero isolati')),
     el('p', { className: 'st-batt-line muted' }, c.isolates.slice(0, 20).join(', ') + (c.isolates.length > 20 ? ` e altri ${c.isolates.length - 20}` : '')),
     c.routes_n ? el('p', { className: 'st-batt-line' }, `${c.routes_n} percorsi della rubrica passano da qui`) : null)));
+  if (t.critical.length > TOPO_LIMIT) {
+    const more = el('button', { className: 'small st-more', textContent: stView.topoAll ? 'Mostra meno' : `Mostra tutti (${t.critical.length})` });
+    more.onclick = () => { stView.topoAll = !stView.topoAll; renderTopology(t); };
+    out.push(more);
+  }
   if (t.busiest && t.busiest.length) out.push(el('p', { className: 'st-batt-line' }, 'Ripetitori più usati nei percorsi: ',
     t.busiest.map(b => `${b.name} (${b.routes})`).join(', ')));
   if (t.ambiguous && t.ambiguous.length) out.push(el('p', { className: 'note warn' },
@@ -501,7 +511,7 @@ function renderLinks(list) {
     box.replaceChildren(el('p', { className: 'muted', textContent: 'Ancora nessun dato: i vicini dei ripetitori si leggono ogni 6 ore (o da Gestione → Rete → Aggiorna mappa della rete) e il segnale dei nodi sentiti direttamente arriva con i loro advert.' }));
     return;
   }
-  const LIMIT = 10, shown = stView.linksAll ? list : list.slice(0, LIMIT);
+  const LIMIT = 6, shown = stView.linksAll ? list : list.slice(0, LIMIT);
   const rows = shown.map(l => {
     const d = l.delta;
     const delta = d == null ? el('span', { textContent: 'nessun confronto (serve una settimana di dati)' })

@@ -345,6 +345,10 @@ body.tab-stats #stats-scroll { display:block; } body.tab-stats main { display:no
 @media (min-width: 1000px) {
   .st-grid { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); align-items:start; }
   .st-grid .card.wide { grid-column:1 / -1; }
+  /* due riquadri affiancati: stessa altezza, la spiegazione in fondo */
+  .st-grid { align-items:stretch; }
+  .st-grid > .card:not(.wide) { display:flex; flex-direction:column; }
+  .st-grid > .card:not(.wide) > details.help { margin-top:auto; }
 }
 .st-charts { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap:18px 26px; }
 .st-chart h3, .st-sub { font-size:13px; font-weight:600; margin:0 0 4px; color:var(--ink); }
