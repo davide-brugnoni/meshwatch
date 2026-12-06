@@ -46,6 +46,17 @@ export function metricTabs(history, scope = 'rep', onChange = render) {
     return b;
   }));
 }
+// lo stesso, come menu a tendina: nella colonna stretta della mappa 11 pulsanti sono troppi
+export function metricSelect(history, scope = 'rep', onChange = render) {
+  const keys = metricsFor(history);
+  if (!keys.length) return null;
+  if (!keys.includes(metricPick[scope])) metricPick[scope] = keys[0];
+  const sel = el('select', { className: 'metric-pick' }, ...keys.map(k => el('option', { value: k, textContent: METRICS[k].label })));
+  sel.value = metricPick[scope];
+  sel.setAttribute('aria-label', 'Grafico da mostrare');
+  sel.onchange = () => { metricPick[scope] = sel.value; try { localStorage.setItem('metricPick', JSON.stringify(metricPick)); } catch (e) { } onChange(); };
+  return sel;
+}
 export function metricChart(history, scope = 'rep') {
   const m = METRICS[metricPick[scope]] || METRICS.bat;
   const pts = metricPoints(history, m);
@@ -241,25 +252,48 @@ export function render() {
   if (!s.repeaters.length) box.append(me && me.role === 'admin'
     ? emptyState('Nessun ripetitore monitorato. Aggiungine uno per vedere batteria, segnale e traffico.', 'Aggiungi un ripetitore', () => hooks.editRepeater(null))
     : emptyState('Nessun ripetitore monitorato.'));
-  s.repeaters.forEach(r => {
-    const item = el('div', { className: 'rep' },
-      el('div', { className: 'rep-head' },
-        el('span', { className: 'rep-name' }, dot(r.last_ok ? 'ok' : r.last_poll ? 'ko' : ''), r.name),
-        el('span', { className: 'muted', textContent: r.status ? fmtTs(r.status.ts) : 'nessun dato' })));
-    if (r.status) {
-      const st = r.status;
-      item.append(el('div', { className: 'grid mono' },
-        cell('Batteria', st.bat_mv ? (st.bat_mv / 1000).toFixed(2) + ' V' : '—'), cell('Uptime', fmtUp(st.uptime)),
-        cell('Rumore', (st.noise ?? '—') + ' dBm'), cell('SNR', st.snr != null ? (+st.snr).toFixed(1) + ' dB' : '—'),
-        cell('RSSI', (st.rssi ?? '—') + ' dBm'), ...packetCells(st)));
-      const tabs = metricTabs(r.history, 'rep');
-      if (tabs) item.append(tabs, metricChart(r.history, 'rep'));
-    }
-    box.append(item);
-  });
+  s.repeaters.forEach(r => box.append(repCard(r)));
+  // riepilogo nel titolo: serve con più nodi o quando qualcosa non va (con uno solo che sta bene lo dice già la sua scheda)
+  const down = s.repeaters.filter(r => !r.last_ok && r.last_poll).length, nr = s.repeaters.length;
+  $('reps-sum').replaceChildren(down ? el('span', { className: 'bad', textContent: nr === 1 ? 'non risponde' : `${down} su ${nr} non rispond${down === 1 ? 'e' : 'ono'}` })
+    : nr > 1 ? el('span', { className: 'good', textContent: `tutti e ${nr} rispondono` }) : '');
+  const late = s.trackers.filter(t => ['ko', 'warn'].includes(trackerStatus(t).cls)).length, nt = s.trackers.length;
+  $('trk-sum').replaceChildren(late ? el('span', { className: 'bad', textContent: nt === 1 ? 'in ritardo' : `${late} su ${nt} in ritardo` })
+    : nt > 1 ? el('span', { className: 'good', textContent: `${nt} aggiornati` }) : '');
 
-  $('contacts').textContent = s.contacts.length ? s.contacts.map(c => `${c.name} (${c.type})`).join(' · ') : 'nessuno: compaiono quando il gateway sente i loro advert';
+  $('contacts-n').textContent = s.contacts.length ? String(s.contacts.length) : '';
+  $('contacts').replaceChildren(...(s.contacts.length ? s.contacts.map(c => el('span', { className: 'ctc-chip', title: c.type }, c.name, el('small', { textContent: c.type })))
+    : [el('span', { className: 'muted', textContent: 'nessuno: compaiono quando il gateway sente i loro advert' })]));
   fillTermNodes();
+}
+
+// scheda del ripetitore: prima i quattro valori che dicono se sta bene, poi il grafico,
+// i contatori del traffico in una parte richiudibile (aperta o chiusa resta com'era)
+let repMore = false;
+try { repMore = localStorage.getItem('repMore') === '1'; } catch (e) { }
+function repCard(r) {
+  const st = r.status, ok = !!r.last_ok;
+  const item = el('div', { className: 'rep' },
+    el('div', { className: 'rep-head' },
+      el('span', { className: 'rep-name' }, dot(ok ? 'ok' : r.last_poll ? 'ko' : ''), r.name),
+      el('span', { className: 'muted', title: st ? fmtTs(st.ts) : '', textContent: st ? fmtAgo(st.ts) : 'nessun dato' })));
+  if (!ok && r.last_poll) item.append(el('p', { className: 'rep-warn', textContent: 'Non ha risposto all\'ultima richiesta' + (st ? ': i valori sono dell\'ultima risposta.' : '.') }));
+  if (!st) return item;
+  const kv = (label, value, unit) => el('div', { title: `${label}: ${value}${unit ? ' ' + unit : ''}` }, el('span', { textContent: label }),
+    el('span', { className: 'v' }, el('b', { textContent: value }), unit ? el('small', { textContent: ' ' + unit }) : ''));
+  item.append(el('div', { className: 'rep-kv' },
+    kv('Batteria', st.bat_mv ? (st.bat_mv / 1000).toFixed(2) : '—', st.bat_mv ? 'V' : ''),
+    kv('SNR', st.snr != null ? (+st.snr).toFixed(1) : '—', st.snr != null ? 'dB' : ''),
+    kv('Rumore', st.noise ?? '—', st.noise != null ? 'dBm' : ''),
+    kv('Acceso da', fmtUp(st.uptime))));
+  const pick = metricSelect(r.history, 'rep');
+  if (pick) item.append(el('div', { className: 'rep-chart' }, el('div', { className: 'rep-chart-h' }, el('span', { textContent: 'Grafico' }), pick), metricChart(r.history, 'rep')));
+  const more = el('details', { className: 'rep-more' }, el('summary', { textContent: 'Traffico e contatori' }),
+    el('div', { className: 'grid mono' }, cell('RSSI', (st.rssi ?? '—') + ' dBm'), ...packetCells(st)));
+  more.open = repMore;
+  more.ontoggle = () => { repMore = more.open; try { localStorage.setItem('repMore', repMore ? '1' : '0'); } catch (e) { } };
+  item.append(more);
+  return item;
 }
 
 // cancella la traccia (di un dispositivo o di tutti): dalla mappa sparisce tutto.

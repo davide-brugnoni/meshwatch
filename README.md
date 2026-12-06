@@ -476,6 +476,9 @@ La scheda **Statistiche** (admin e viewer) raccoglie in una pagina quello che il
 
 ![Statistiche](docs/screenshots/statistiche.png)
 
+La pagina è divisa in quattro parti, raggiungibili dalla barra in alto che resta ferma mentre si scorre: **Panoramica**, **Nodi**, **Ripetitori**, **Rete**.
+
+- **Da controllare** (in cima): i problemi di tutta la pagina in un elenco solo, i più gravi per primi: ripetitori che non rispondono, salute bassa, batteria che arriverà alla soglia entro una settimana (o col meteo previsto), collegamenti peggiorati di 3 dB o più, ripetitori senza alternativa, nodi spariti. Un clic porta al riquadro che li spiega. Se non c'è niente: *Tutto in ordine*.
 - **Riquadri in alto**: nodi attivi nelle ultime 24 ore, nodi conosciuti, nuovi negli ultimi 7 giorni, spariti, advert e pacchetti nelle ultime 24 ore, disponibilità media dei ripetitori.
 - **Andamento della rete**: nodi attivi al giorno (7, 30 o 90 giorni), pacchetti all'ora nelle ultime 48 ore, **mappa di calore** con i giorni e le ore più trafficati, tipi di pacchetto (messaggi nei canali, advert, ACK, …).
 - **Nodi sentiti**: ogni nodo che ha mandato un advert, con prima e ultima volta, advert in 7 giorni e in totale, salti, SNR e RSSI. Filtri *Nuovi* e *Spariti*, ricerca, ordinamento per colonna, classifiche (più attivi, segnale migliore, più lontani).

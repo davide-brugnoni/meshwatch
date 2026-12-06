@@ -230,8 +230,8 @@ function kpiDelta(cur, prev, { unit = '', dec = 0, pct = false, invert = false, 
   if (pct ? Math.abs(d) < 0.05 : d === 0) return el('span', { className: 'kd same', textContent: `= ${than}` });
   const good = invert ? d < 0 : d > 0;
   const rel = !pct && prev > 0 ? ` (${d > 0 ? '+' : ''}${fmtN(d / prev * 100, 0)}%)` : '';
-  return el('span', { className: 'kd ' + (good ? 'up' : 'down'), title: `prima: ${fmtN(prev, dec)}${unit}`,
-    textContent: `${d > 0 ? '▲' : '▼'} ${d > 0 ? '+' : ''}${fmtN(d, dec)}${unit}${rel} ${than}` });
+  return el('span', { className: 'kd ' + (good ? 'up' : 'down'), title: `${than}: prima ${fmtN(prev, dec)}${unit}${rel}`,
+    textContent: `${d > 0 ? '▲' : '▼'} ${d > 0 ? '+' : ''}${fmtN(d, dec)}${unit} ${than}` });
 }
 function kpiSpark(vals, color = '#338ced') {
   const pts = vals.map((v, i) => [i, v ?? 0]);
@@ -243,7 +243,9 @@ function kpiSpark(vals, color = '#338ced') {
 function goTo(id, then) {
   const box = $(id); if (!box) return;
   if (then) then();
-  box.closest('section').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const sec = box.closest('section');
+  sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  sec.classList.remove('st-flash'); void sec.offsetWidth; sec.classList.add('st-flash');   // dove si è arrivati
 }
 function nodeFilter(f) {
   stView.nodeFilter = f;
@@ -256,8 +258,8 @@ function renderKpi(s) {
   const availPrev = (stats.availability || []).map(a => a.pct_prev_7d).filter(v => v != null);
   const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
   const p = s.prev || {}, days = stats.trend.days, hours = stats.trend.hours;
-  const kpi = (label, value, small, delta, sp, go, goLabel) => {
-    const b = el('button', { className: 'kpi', title: goLabel },
+  const kpi = (label, value, small, delta, sp, go, goLabel, tone = '') => {
+    const b = el('button', { className: 'kpi' + (tone ? ' ' + tone : ''), title: goLabel },
       el('span', { textContent: label }), el('b', { textContent: value }), small ? el('small', { textContent: small }) : null, delta, sp);
     b.setAttribute('aria-label', `${label}: ${value}. ${goLabel}`);
     b.onclick = go;
@@ -265,24 +267,23 @@ function renderKpi(s) {
   };
   const a7 = avg(avail), ap = avg(availPrev);
   $('st-kpi').replaceChildren(
-    kpi('Nodi attivi', fmtN(s.active_24h), `ultime 24 ore · ${fmtN(s.active_7d)} in 7 giorni`, kpiDelta(s.active_24h, p.active_24h, { than: 'rispetto a ieri' }),
+    kpi('Nodi attivi', fmtN(s.active_24h), `ultime 24 ore · ${fmtN(s.active_7d)} in 7 giorni`, kpiDelta(s.active_24h, p.active_24h, { than: 'da ieri' }),
       kpiSpark(days.map(d => d.nodes)), () => goTo('st-nodes', () => nodeFilter('all')), 'Vai all\'elenco dei nodi'),
     kpi('Nodi conosciuti', fmtN(s.nodes), 'da quando è attivo lo storico', kpiDelta(s.nodes, p.nodes, { than: 'in 7 giorni' }),
       null, () => goTo('st-nodes', () => nodeFilter('all')), 'Vai all\'elenco dei nodi'),
-    kpi('Nuovi', fmtN(s.new_7d), 'negli ultimi 7 giorni', kpiDelta(s.new_7d, p.new_7d, { than: 'rispetto ai 7 giorni prima' }),
+    kpi('Nuovi', fmtN(s.new_7d), 'negli ultimi 7 giorni', kpiDelta(s.new_7d, p.new_7d, { than: 'sui 7 giorni prima' }),
       kpiSpark(days.map(d => d.new), '#0aac23'), () => goTo('st-nodes', () => nodeFilter('new')), 'Mostra i nodi nuovi'),
-    kpi('Spariti', fmtN(s.gone), `zitti da più di ${s.gone_h} ore`, null, null, () => goTo('st-nodes', () => nodeFilter('gone')), 'Mostra i nodi spariti'),
-    kpi('Advert', fmtN(s.adverts_24h), 'ricevuti nelle ultime 24 ore', kpiDelta(s.adverts_24h, p.adverts_24h, { than: 'rispetto a ieri' }),
+    kpi('Spariti', fmtN(s.gone), `zitti da più di ${s.gone_h} ore`, null, null, () => goTo('st-nodes', () => nodeFilter('gone')), 'Mostra i nodi spariti',
+      s.gone ? 'warn' : ''),
+    kpi('Advert', fmtN(s.adverts_24h), 'ricevuti nelle ultime 24 ore', kpiDelta(s.adverts_24h, p.adverts_24h, { than: 'da ieri' }),
       kpiSpark(days.map(d => d.adverts)), () => goTo('st-trend'), 'Vai all\'andamento della rete'),
     kpi('Pacchetti', s.packets_24h == null ? '—' : fmtN(s.packets_24h), s.packets_24h == null ? 'il firmware non li inoltra' : 'sentiti nelle ultime 24 ore',
-      kpiDelta(s.packets_24h, p.packets_24h, { than: 'rispetto a ieri' }),
+      kpiDelta(s.packets_24h, p.packets_24h, { than: 'da ieri' }),
       s.packets_24h == null ? null : kpiSpark(hours.map(h => h.packets)), () => goTo('st-trend'), 'Vai all\'andamento della rete'),
     kpi('Ripetitori', a7 == null ? '—' : fmtN(a7, 1) + '%', 'disponibilità media in 7 giorni',
-      kpiDelta(a7 == null ? null : +a7.toFixed(1), ap == null ? null : +ap.toFixed(1), { unit: ' punti', dec: 1, pct: true, than: 'rispetto ai 7 giorni prima' }),
-      null, () => goTo('st-avail'), 'Vai alla disponibilità dei ripetitori'));
-  const parts = [];
-  if (s.since) parts.push(`Storico dei nodi dal ${fmtDate(s.since)}.`);
-  $('st-since').textContent = parts.join(' ');
+      kpiDelta(a7 == null ? null : +a7.toFixed(1), ap == null ? null : +ap.toFixed(1), { unit: ' punti', dec: 1, pct: true, than: 'sui 7 giorni prima' }),
+      null, () => goTo('st-avail'), 'Vai alla disponibilità dei ripetitori', a7 == null ? '' : a7 < 80 ? 'crit' : a7 < 95 ? 'warn' : ''));
+  $('st-since').textContent = s.since ? `· storico dal ${fmtDate(s.since)}` : '';
   updatedLabel();
 }
 // "aggiornato X fa": con il tempo reale la scheda si aggiorna da sola e il pulsante non serve
@@ -519,9 +520,84 @@ function renderLinks(list) {
   box.replaceChildren(...rows, more || '');
 }
 
+// ---------- da controllare: i problemi di tutte le sezioni in un posto solo, i più gravi per primi.
+// Ogni voce porta alla sezione che la spiega.
+const LEVEL = { crit: 0, warn: 1, info: 2 };
+function renderAttention() {
+  const out = [], seen = new Set();
+  const add = (level, who, text, go, then) => out.push({ level, who, text, go, then });
+  for (const a of stats.availability || []) {
+    if (a.polls_30d && !a.online) {
+      seen.add(a.name);
+      add('crit', a.name, a.offline_since ? `non risponde da ${fmtAgo(a.offline_since).replace(' fa', '')}` : 'non risponde', 'st-avail');
+    }
+  }
+  for (const h of stats.health || []) {
+    if (seen.has(h.name) || !['critico', 'attenzione'].includes(h.grade)) continue;
+    add(h.grade === 'critico' ? 'crit' : 'warn', h.name, `salute ${h.score}/100` + (h.issues && h.issues.length ? ` · ${h.issues[0]}` : ''), 'st-health');
+  }
+  for (const b of stats.battery || []) {
+    const f = b.forecast;
+    if (b.days_left === 0) add('crit', b.name, `batteria sotto la soglia (${fmtN(b.volts, 2)} V)`, 'st-batt');
+    else if (b.trend === 'giù' && b.days_left != null && b.days_left <= 7)
+      add(b.days_left <= 2 ? 'crit' : 'warn', b.name, `batteria alla soglia tra circa ${fmtN(b.days_left, b.days_left < 3 ? 1 : 0)} giorni`, 'st-batt');
+    else if (f && f.below_day) add('warn', b.name, `col meteo previsto la batteria scende sotto la soglia ${stDay(f.below_day)}`, 'st-batt');
+  }
+  for (const l of stats.links || []) {
+    if (l.delta != null && l.delta <= -3) add('warn', `${l.from} → ${l.to}`, `segnale peggiorato di ${fmtN(-l.delta, 1)} dB rispetto alla settimana prima`, 'st-links');
+  }
+  const crit = (stats.topology && stats.topology.critical) || [];
+  if (crit.length) add('info', crit.length === 1 ? crit[0].name : `${crit.length} ripetitori`,
+    crit.length === 1 ? `se si spegne, ${crit[0].isolates_n} nod${crit[0].isolates_n === 1 ? 'o resta isolato' : 'i restano isolati'}`
+      : `sono l'unica strada verso il gateway per altri nodi (${crit.map(c => c.name).slice(0, 4).join(', ')}${crit.length > 4 ? '…' : ''})`, 'st-topo');
+  const s = stats.summary;
+  if (s.gone) add('info', `${fmtN(s.gone)} nod${s.gone === 1 ? 'o' : 'i'}`, `non si sent${s.gone === 1 ? 'e' : 'ono'} da più di ${s.gone_h} ore`, 'st-nodes', () => nodeFilter('gone'));
+  out.sort((a, b) => LEVEL[a.level] - LEVEL[b.level]);
+  const box = $('st-attn'), card = $('st-attn-card');
+  card.classList.toggle('ok', !out.length);
+  if (!out.length) {
+    box.replaceChildren(el('p', { className: 'st-allok' }, el('span', { className: 'st-ico good', textContent: '✓', ariaHidden: 'true' }),
+      el('span', {}, el('strong', { textContent: 'Tutto in ordine. ' }), (stats.availability || []).length
+        ? 'I ripetitori rispondono, batterie e collegamenti sono nella norma.' : 'Nessun problema tra i dati disponibili.')));
+    return;
+  }
+  const ICO = { crit: '✕', warn: '!', info: 'i' }, WORD = { crit: 'Grave', warn: 'Da guardare', info: 'Da sapere' };
+  box.replaceChildren(el('ul', { className: 'st-attn' }, ...out.map(i => {
+    const b = el('button', { className: 'st-attn-i ' + i.level },
+      el('span', { className: 'st-ico ' + i.level, textContent: ICO[i.level], title: WORD[i.level] }),
+      el('span', { className: 'w' }, el('b', { textContent: i.who }), ' ', i.text),
+      el('span', { className: 'go', textContent: '›', ariaHidden: 'true' }));
+    b.setAttribute('aria-label', `${WORD[i.level]}: ${i.who}, ${i.text}. Vai al dettaglio`);
+    b.onclick = () => goTo(i.go, i.then);
+    return el('li', {}, b);
+  })));
+}
+
+// ---------- navigazione tra le parti: evidenzia quella sullo schermo
+const stScroll = $('stats-scroll'), stBar = document.querySelector('.st-bar');
+const navLinks = [...document.querySelectorAll('#st-nav a')];
+function navSync() {
+  const top = stBar.getBoundingClientRect().bottom + 40;
+  let cur = navLinks[0];
+  for (const a of navLinks) { const g = $(a.hash.slice(1)); if (g && g.getBoundingClientRect().top <= top) cur = a; }
+  // in fondo alla pagina l'ultima parte può non arrivare in alto: vale l'ultima visibile
+  if (stScroll.scrollTop + stScroll.clientHeight >= stScroll.scrollHeight - 4) cur = navLinks.at(-1);
+  navLinks.forEach(a => { a.classList.toggle('on', a === cur); a.toggleAttribute('aria-current', a === cur); });
+}
+stScroll.addEventListener('scroll', () => requestAnimationFrame(navSync), { passive: true });
+navLinks.forEach(a => a.onclick = e => {
+  e.preventDefault();
+  const g = $(a.hash.slice(1));
+  if (a === navLinks[0]) stScroll.scrollTo({ top: 0, behavior: 'smooth' });
+  else g.scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
+// la barra in alto resta ferma: le sezioni raggiunte con un clic si fermano sotto di lei
+new ResizeObserver(() => $('view-stats').style.setProperty('--st-bar-h', stBar.offsetHeight + 'px')).observe(stBar);
+
 function renderStats() {
   if (!stats) return;
   renderKpi(stats.summary);
+  renderAttention();
   renderTrend(stats.trend);
   renderNodes();
   renderAvailability(stats.availability);
@@ -530,7 +606,7 @@ function renderStats() {
   renderCompare(stats.compare);
   renderBattery(stats.battery);
   renderLinks(stats.links);
-  requestAnimationFrame(drawCharts);
+  requestAnimationFrame(() => { drawCharts(); navSync(); });
 }
 
 export async function loadStats() {

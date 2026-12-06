@@ -332,7 +332,7 @@ body.tab-stats #stats-scroll { display:block; } body.tab-stats main { display:no
 .st-bar h2 { font-size:16px; margin:0; }
 .st-bar label { display:flex; align-items:center; gap:6px; }
 #st-since { margin:-6px 0 0; }
-.st-kpi { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:10px; }
+.st-kpi { display:grid; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:10px; }
 .st-kpi div { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 12px; min-width:0; }
 .st-kpi b { display:block; font-size:24px; font-weight:600; line-height:1.2; font-variant-numeric:tabular-nums; }
 .st-kpi .kpi > span:first-child { color:var(--mute); font-size:12px; text-transform:uppercase; letter-spacing:.04em; }
@@ -422,6 +422,13 @@ table.st-table td.worst::before { content:'▲ '; font-size:10px; }
   .st-lbl { display:none; }
   .st-kpi { grid-template-columns:repeat(2, minmax(0, 1fr)); }
   .st-kpi b { font-size:21px; }
+  .st-bar { flex-wrap:wrap; }
+  #st-nav { margin:0 -12px; padding:0 12px; overflow-x:auto; scrollbar-width:none; flex-wrap:nowrap; }
+  #st-nav::-webkit-scrollbar { display:none; }
+  #st-nav a { flex:none; }
+  .st-gh { font-size:15px; }
+  .st-kpi svg.kpi-spark { display:none; }   /* sul telefono i riquadri restano bassi: l'andamento è poco più sotto */
+  .st-kpi .kpi { padding:9px 11px; }
   .st-charts { grid-template-columns:minmax(0, 1fr); }
   .st-heat { grid-template-columns:24px repeat(24, minmax(0, 1fr)); gap:1px; }
   .st-link { grid-template-columns:minmax(0, 1fr) 96px; }
@@ -562,3 +569,71 @@ body.map-net #map-summary, body.map-net #map-empty, body.map-net .pb-ctl, body.m
 .st-kpi .kd.up { color:var(--st-good); } .st-kpi .kd.down { color:var(--st-serious); } .st-kpi .kd.same { color:var(--mute); }
 .st-kpi svg.kpi-spark { height:22px; margin-top:auto; padding-top:6px; opacity:.85; }
 #st-updated { font-size:12.5px; white-space:nowrap; }
+
+/* ---------- statistiche divise in parti: Panoramica, Nodi, Ripetitori, Rete e collegamenti */
+#st-nav { flex-basis:100%; display:flex; gap:4px; padding-top:2px; }
+#st-nav a { color:var(--mute); text-decoration:none; font-size:13px; padding:5px 11px; border-radius:16px; border:1px solid transparent; white-space:nowrap; }
+#st-nav a.on { color:var(--ink); background:var(--card); border-color:var(--line); }
+@media (hover:hover) { #st-nav a:hover { color:var(--ink); } }
+@media (pointer: coarse) { #st-nav a { padding:8px 13px; } }
+.st-group { display:flex; flex-direction:column; gap:14px; scroll-margin-top:calc(var(--st-bar-h, 100px) + 6px); }
+.st-group + .st-group { margin-top:14px; }
+.st-group section { scroll-margin-top:calc(var(--st-bar-h, 100px) + 10px); }
+.st-gh { font-size:16px; font-weight:600; margin:4px 0 -4px; display:flex; align-items:baseline; gap:8px; }
+.st-gh small { font-weight:400; font-size:12.5px; }
+/* si è arrivati qui da un riquadro o da "Da controllare": il bordo si accende un momento */
+@keyframes st-flash { from { border-color:var(--acc); box-shadow:0 0 0 2px rgba(47,179,138,.35); } to { border-color:var(--line); box-shadow:none; } }
+.card.st-flash { animation:st-flash 1.6s ease-out; }
+@media (prefers-reduced-motion: reduce) { .card.st-flash { animation:none; } }
+
+/* riquadri in alto: stessa struttura per tutti, il valore che chiede attenzione si colora */
+.st-kpi .kpi > span:first-child { font-size:11.5px; }
+.st-kpi .kpi small { line-height:1.35; }
+.st-kpi .kpi.warn b { color:var(--st-warn); }
+.st-kpi .kpi.crit b { color:var(--st-crit); }
+@media (hover:hover) { .st-kpi .kpi:hover { border-color:var(--acc); } }
+
+/* da controllare */
+.st-attn { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:6px; }
+.st-attn-i { width:100%; display:flex; align-items:center; gap:10px; text-align:left; background:var(--field); border:1px solid var(--line);
+             border-left-width:3px; border-radius:8px; padding:8px 10px; font-size:13.5px; }
+.st-attn-i.crit { border-left-color:var(--st-crit); } .st-attn-i.warn { border-left-color:var(--st-warn); } .st-attn-i.info { border-left-color:var(--st-series); }
+.st-attn-i .w { flex:1; min-width:0; color:var(--mute); }
+.st-attn-i .w b { color:var(--ink); font-weight:600; }
+.st-attn-i .go { color:var(--mute); font-size:18px; line-height:1; }
+.st-ico { flex:none; width:20px; height:20px; border-radius:50%; display:inline-grid; place-items:center; font-size:11.5px; font-weight:700; color:#0b0e10; }
+.st-ico.crit { background:var(--st-crit); } .st-ico.warn { background:var(--st-warn); } .st-ico.info { background:var(--st-series); } .st-ico.good { background:var(--st-good); }
+.st-allok { display:flex; align-items:center; gap:10px; margin:0; font-size:14px; color:var(--mute); }
+.st-allok strong { color:var(--ink); }
+#st-attn-card.ok { padding-top:12px; padding-bottom:12px; }
+
+/* batteria: un ripetitore per colonna quando c'è spazio */
+#st-batt { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap:16px 28px; }
+#st-batt .st-rep { border-top:none; padding:0; }
+
+/* ---------- colonna della mappa: titoli con lo stato, ripetitori leggibili a colpo d'occhio */
+.card h2 .h-sum { margin-left:auto; font-size:12px; text-transform:none; letter-spacing:0; font-weight:500; }
+.h-sum .good { color:var(--ok); } .h-sum .bad { color:var(--warn); }
+#contacts-n { color:var(--mute); }
+.rep-kv { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:6px; margin-top:8px; }
+.rep-kv div { background:var(--field); border:1px solid var(--line); border-radius:8px; padding:6px 8px; min-width:0; }
+.rep-kv span { display:block; font-size:11.5px; color:var(--mute); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.rep-kv div > b, .rep-kv div > small { white-space:nowrap; }
+.rep-kv b { font-size:15.5px; font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.rep-kv small { color:var(--mute); font-size:11px; }
+.rep-kv .v { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.rep-warn { margin:6px 0 0; font-size:12.5px; color:var(--warn); }
+.rep-chart { margin-top:10px; }
+.rep-chart-h { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:12px; color:var(--mute); }
+.metric-pick { font-size:12.5px; padding:3px 6px; }
+details.rep-more { margin-top:8px; }
+details.rep-more summary { cursor:pointer; font-size:12.5px; color:var(--mute); list-style:none; display:inline-flex; align-items:center; gap:6px; padding:2px 0; }
+details.rep-more summary::-webkit-details-marker { display:none; }
+details.rep-more summary::before { content:'›'; display:inline-block; transition:transform .15s; font-size:15px; line-height:1; }
+details.rep-more[open] summary::before { transform:rotate(90deg); }
+@media (hover:hover) { details.rep-more summary:hover { color:var(--ink); } }
+.ctc-chips { display:flex; flex-wrap:wrap; gap:5px; }
+.ctc-chip { font-size:12.5px; border:1px solid var(--line); background:var(--field); border-radius:12px; padding:2px 9px; }
+.ctc-chip small { color:var(--mute); margin-left:5px; font-size:11px; }
+@media (max-width: 400px) { .rep-kv { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
+@media (pointer: coarse) { .metric-pick { min-height:36px; font-size:16px; } details.rep-more summary { min-height:36px; } }

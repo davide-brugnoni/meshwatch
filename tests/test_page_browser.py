@@ -165,13 +165,17 @@ def main():
         blend = a.evaluate("getComputedStyle(document.querySelector('.leaflet-tile') || document.body).mixBlendMode")
         check(blend in ("normal", None), "mappa: tessere senza somma dei colori dove si sovrappongono (righe chiare)")
         a.click("#trackers .sensors .metric-tabs button")
+        check("batteria" in a.inner_text("#reps .rep-kv").lower() and a.is_hidden("#reps .rep-more .grid"),
+              "ripetitore: valori principali in vista, contatori chiusi")
+        a.click("#reps .rep-more summary")
         reps = a.inner_text("#reps").lower()   # le etichette sono in maiuscolo da CSS
         check("tx flood/dir." in reps and "duplicati fl./dir." in reps and "errori rx" in reps,
               "ripetitore: traffico flood/diretto, duplicati ed errori")
-        a.click("#reps .metric-tabs button:has-text('Ricevuti')")
+        a.select_option("#reps .metric-pick", "rx")
         check("media 29" in a.inner_text("#reps .spark-range"), "ripetitore: grafico dei pacchetti ricevuti all'ora")
-        a.click("#reps .metric-tabs button:has-text('Airtime TX')")
-        check("media 1.00%" in a.inner_text("#reps .spark-range"), "ripetitore: grafico dell'airtime in %")
+        a.select_option("#reps .metric-pick", "air")
+        check("media 1.00%" in a.inner_text("#reps .spark-range") and a.is_visible("#reps .rep-more .grid"),
+              "ripetitore: grafico dell'airtime in %, i contatori restano aperti")
         a.click("#tab-chat")
         a.click(".conv")
         a.wait_for_selector(".msg.in")
@@ -181,6 +185,12 @@ def main():
         a.wait_for_selector("#st-trend svg.st-svg")
         check("Nodo-1" in a.inner_text("#st-nodes") and "Rip-Monte" in a.inner_text("#st-avail")
               and a.locator("#st-compare tbody tr").count() >= 2, "statistiche: nodi, disponibilità e confronto (ripetitore e gateway)")
+        check(a.locator("#st-attn .st-attn-i, #st-attn .st-allok").count() >= 1, "statistiche: riquadro Da controllare")
+        a.click("#st-nav a[href='#stg-reps']")
+        a.wait_for_function("document.querySelector('#st-nav a.on').hash === '#stg-reps'")
+        a.click("#st-nav a[href='#stg-over']")
+        a.wait_for_function("document.getElementById('stats-scroll').scrollTop === 0 && document.querySelector('#st-nav a.on').hash === '#stg-over'")
+        check(True, "statistiche: navigazione tra le parti")
         a.hover("#st-trend svg.st-svg .hit >> nth=-1")
         check(a.is_visible("#st-tip"), "statistiche: tooltip sui grafici")
         a.click("#st-nfilter [data-f=new]")
