@@ -123,7 +123,8 @@ async function init() {
   let r = null; try { r = localStorage.getItem('range'); } catch (e) { }
   if (r && [...$('range').options].some(o => o.value === r) && (r !== 'custom' || custom)) $('range').value = r;
   prevRange = $('range').value; showCustomLabel();
-  let mode = 'trk'; try { mode = localStorage.getItem('mapMode') === 'net' ? 'net' : 'trk'; } catch (e) { }
+  // la prima volta la mappa parte dalla rete (solo i nodi); poi si ricorda l'ultima scelta
+  let mode = 'net'; try { mode = localStorage.getItem('mapMode') === 'trk' ? 'trk' : 'net'; } catch (e) { }
   setMapMode(mode);
   await refresh();
   if (me.role === 'admin' && location.hash === '#gestione') setTab('admin');

@@ -130,7 +130,15 @@ def main():
 
         # ---------- mappa: popup del punto, legenda, riproduzione
         n0 = db._one("SELECT COUNT(*) AS n FROM positions")["n"]
-        p.locator(".leaflet-overlay-pane path.leaflet-interactive").nth(8).click(force=True)
+        check(p.evaluate("document.body.classList.contains('map-net')"), "mappa: la prima volta parte dalla rete")
+        p.click("#map-mode [data-mode=trk]")
+        p.wait_for_function("document.getElementById('map')._mw.trackLayer.getLayers().length > 8")
+        # i punti sono sul canvas: si clicca dove sta il nono punto della traccia
+        xy = p.evaluate("""() => { const m = document.getElementById('map')._mw;
+          const q = m.trackLayer.getLayers().filter(l => l instanceof L.CircleMarker)[8];
+          const c = m.map.latLngToContainerPoint(q.getLatLng()), r = m.map.getContainer().getBoundingClientRect();
+          return [r.left + c.x, r.top + c.y]; }""")
+        p.mouse.click(*xy)
         p.wait_for_selector(".pt-pop")
         pop = p.inner_text(".pt-pop")
         check("Dal punto prima" in pop and "Quota" in pop and "Apri in Google Maps" in pop, "mappa: popup del punto con distanza e quota")

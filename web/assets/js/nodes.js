@@ -213,7 +213,14 @@ function togglePause(t, btn) {
 }
 
 const rangeLabel = () => { const o = $('range').selectedOptions[0], t = o ? o.textContent : ''; return /giorn/.test(t) ? `negli ultimi ${t}` : `nelle ultime ${t}`; };
-let fitDone = false;
+let fitDone = false, lastAll = [];
+// la prima volta che si vedono i dispositivi la mappa si inquadra sulle loro tracce
+function fitTracks() {
+  if (fitDone || !lastAll.length) return;
+  lastAll.length > 1 ? map.fitBounds(lastAll, { padding: [40, 40], maxZoom: 16 }) : map.setView(lastAll[0], 15);
+  fitDone = true;
+}
+hooks.fitTracks = fitTracks;
 export const resetFit = () => { fitDone = false; };
 export function render() {
   const s = state;
@@ -246,7 +253,8 @@ export function render() {
   const all = redrawTracks(s.trackers);
   drawRoutes(s.range && s.range.until ? [] : s.trackers);
   refreshLegend();
-  if (!fitDone && all.length) { all.length > 1 ? map.fitBounds(all, { padding: [40, 40], maxZoom: 16 }) : map.setView(all[0], 15); fitDone = true; }
+  lastAll = all;
+  if (mapMode === 'trk') fitTracks();   // con la rete sullo schermo vale l'inquadratura della rete
   // ripetitori
   const box = $('reps'); box.replaceChildren();
   if (!s.repeaters.length) box.append(me && me.role === 'admin'

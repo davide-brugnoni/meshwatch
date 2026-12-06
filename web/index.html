@@ -30,7 +30,10 @@
 
 <main>
   <div id="mapwrap"><div id="map" role="application" aria-label="Mappa dei dispositivi"></div>
-    <div id="map-mode" role="group" aria-label="Cosa mostra la mappa"><button data-mode="trk" aria-pressed="true">Dispositivi</button><button data-mode="net" aria-pressed="false">Rete</button></div><div id="map-summary"></div>
+    <div id="map-mode" role="group" aria-label="Cosa mostra la mappa"><button data-mode="trk" aria-pressed="true">Dispositivi</button><button data-mode="net" aria-pressed="false">Rete</button></div>
+    <div id="net-show" role="group" aria-label="Collegamenti da mostrare sulla mappa della rete">
+      <button data-k="nb" aria-pressed="false" title="Chi sente chi: vicini dei ripetitori e nodi sentiti direttamente dal gateway"><i></i>Vicini <small></small></button><button data-k="heard" aria-pressed="false" title="Tratti letti nei pacchetti ricevuti: più spessi dove passa più traffico"><i></i>Traffico <small></small></button><button data-k="path" aria-pressed="false" title="Percorsi salvati nella rubrica del gateway"><i></i>Percorsi <small></small></button>
+    </div><div id="map-summary"></div>
     <div id="map-empty" role="status" hidden><p id="map-empty-text">Nessuna posizione nel periodo scelto.</p><button id="map-empty-btn" class="small">Allarga</button><button id="map-empty-x" class="small x" aria-label="Chiudi l'avviso">×</button></div>
     <div id="pb" hidden role="group" aria-label="Riproduzione della traccia">
       <button id="pb-play" class="small" aria-label="Riproduci">▶</button>
