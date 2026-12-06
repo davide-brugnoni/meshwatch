@@ -288,10 +288,13 @@ function repCard(r) {
     kv('Acceso da', fmtUp(st.uptime))));
   const pick = metricSelect(r.history, 'rep');
   if (pick) item.append(el('div', { className: 'rep-chart' }, el('div', { className: 'rep-chart-h' }, el('span', { textContent: 'Grafico' }), pick), metricChart(r.history, 'rep')));
-  const more = el('details', { className: 'rep-more' }, el('summary', { textContent: 'Traffico e contatori' }),
+  const sum = el('summary', { textContent: 'Traffico e contatori' });
+  const more = el('details', { className: 'rep-more' }, sum,
     el('div', { className: 'grid mono' }, cell('RSSI', (st.rssi ?? '—') + ' dBm'), ...packetCells(st)));
   more.open = repMore;
-  more.ontoggle = () => { repMore = more.open; try { localStorage.setItem('repMore', repMore ? '1' : '0'); } catch (e) { } };
+  // si ricorda subito al clic (anche Invio e spazio): l'evento "toggle" arriva dopo, e se nel frattempo
+  // la colonna si ridisegna la scheda nuova nascerebbe chiusa
+  sum.onclick = () => { repMore = !more.open; try { localStorage.setItem('repMore', repMore ? '1' : '0'); } catch (e) { } };
   item.append(more);
   return item;
 }

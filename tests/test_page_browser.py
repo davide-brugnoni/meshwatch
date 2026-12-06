@@ -174,8 +174,8 @@ def main():
         a.select_option("#reps .metric-pick", "rx")
         check("media 29" in a.inner_text("#reps .spark-range"), "ripetitore: grafico dei pacchetti ricevuti all'ora")
         a.select_option("#reps .metric-pick", "air")
-        check("media 1.00%" in a.inner_text("#reps .spark-range") and a.is_visible("#reps .rep-more .grid"),
-              "ripetitore: grafico dell'airtime in %, i contatori restano aperti")
+        check("media 1.00%" in a.inner_text("#reps .spark-range"), "ripetitore: grafico dell'airtime in %")
+        check(a.is_visible("#reps .rep-more .grid"), "ripetitore: dopo il ridisegno i contatori restano aperti")
         a.click("#tab-chat")
         a.click(".conv")
         a.wait_for_selector(".msg.in")
