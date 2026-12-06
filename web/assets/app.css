@@ -90,19 +90,23 @@ body.tab-admin #range { display:none; }   /* il periodo vale per la mappa, non p
 .adm-sec { display:none; flex-direction:column; gap:14px; }
 .adm-sec.on { display:flex; }
 @media (min-width: 1000px) {
-  .adm-sec.on { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); align-items:start; }
-  .adm-sec .card.wide { grid-column:1 / -1; }
-  /* Rete: due colonne "a giornale" invece della griglia a righe allineate. Le schede si dispongono
-     da sole nella colonna più corta, così quando crescono gli elenchi dei ripetitori (Ripetitori e
-     Firmware) non restano buchi accanto alla scheda Gateway. La rubrica resta a tutta larghezza. */
-  .adm-sec[data-sec="rete"].on { display:block; columns:2; column-gap:14px; }
-  .adm-sec[data-sec="rete"] > .card { break-inside:avoid; margin:0 0 14px; }
-  .adm-sec[data-sec="rete"] > .card.wide { column-span:all; margin-bottom:0; }
+  /* Due colonne "a giornale" invece della griglia a righe allineate: le schede si dispongono da sole
+     nella colonna più corta, così le schede di altezza diversa non lasciano buchi accanto.
+     Quelle "wide" restano a tutta larghezza. */
+  .adm-sec.on { display:block; columns:2; column-gap:14px; }
+  .adm-sec > .card { break-inside:avoid; margin:0 0 14px; }
+  .adm-sec > .card.wide { column-span:all; }
+  .adm-sec > .card:not(.wide) + .card.wide { margin-top:14px; }   /* il margine in fondo alla colonna si perde */
 }
 .grid.stats { grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:10px 12px; margin:2px 0 4px; }
 .grid.stats div { background:var(--field); border:1px solid var(--line); border-radius:8px; padding:8px 10px; min-width:0; overflow-wrap:anywhere; }
 /* spiegazioni lunghe: chiuse, si aprono a richiesta */
 details.help { margin-top:10px; }
+/* parti della gestione che si usano di rado: chiuse, si aprono a richiesta */
+details.adm-fold { margin-top:12px; border:1px solid var(--line); border-radius:10px; padding:0 12px; }
+details.adm-fold > summary { cursor:pointer; padding:10px 0; font-weight:600; font-size:14px; }
+details.adm-fold > summary small { font-weight:400; color:var(--mute); margin-left:6px; }
+details.adm-fold[open] { padding-bottom:12px; }
 details.help summary { cursor:pointer; color:var(--acc); font-size:13px; list-style:none; display:inline-flex; align-items:center; gap:6px; }
 details.help summary::-webkit-details-marker { display:none; }
 details.help summary::before { content:'›'; display:inline-block; transition:transform .15s; font-size:16px; line-height:1; }
