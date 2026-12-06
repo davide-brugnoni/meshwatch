@@ -187,7 +187,7 @@ const stChart = (title, sub, body) => el('div', { className: 'st-chart' }, el('h
   sub ? el('p', { className: 'muted', textContent: sub }) : null, body);
 
 // ---------- tabella ordinabile; col.worse = 'high' | 'low' segna il valore peggiore della colonna
-function sortTable(cols, rows, sort, onSort) {
+function sortTable(cols, rows, sort, onSort, limit = Infinity) {
   const col = cols.find(c => c.k === sort.key) || cols[0];
   const get = c => r => c.sortv ? c.sortv(r) : r[c.k];
   const g = get(col);
@@ -211,7 +211,7 @@ function sortTable(cols, rows, sort, onSort) {
     th.onclick = () => { onSort(c.k === sort.key ? { key: c.k, asc: !sort.asc } : { key: c.k, asc: !!c.ascFirst }); };
     return th;
   }));
-  const body = sorted.map(r => el('tr', {}, ...cols.map(c => {
+  const body = sorted.slice(0, limit).map(r => el('tr', {}, ...cols.map(c => {
     const v = r[c.k], td = el('td', { className: (c.num ? 'num ' : '') + (c.cls || '') });
     if (c.k in worst && v === worst[c.k]) { td.classList.add('worst'); td.title = 'Valore peggiore tra i ripetitori'; }
     const out = c.f ? c.f(r) : v == null ? '—' : String(v);
@@ -343,16 +343,19 @@ function renderNodes() {
     { k: 'snr', t: 'SNR', num: true, f: n => n.snr == null ? '—' : fmtN(n.snr, 1) + ' dB' },
     { k: 'rssi', t: 'RSSI', num: true, f: n => n.rssi == null ? '—' : fmtN(n.rssi) + ' dBm' },
   ];
-  const LIMIT = 150, shown = stView.nodesAll ? rows : rows.slice(0, LIMIT);
+  const LIMIT = 8;   // il resto si apre col pulsante: la sezione resta corta
   const box = $('st-nodes');
   if (!rows.length) {
     box.replaceChildren(el('p', { className: 'muted', textContent: !all.length ? 'Ancora nessun nodo: lo storico si riempie man mano che il gateway sente gli advert.'
       : f === 'new' ? 'Nessun nodo nuovo negli ultimi 7 giorni.' : f === 'gone' ? 'Nessun nodo sparito.' : 'Nessun nodo corrisponde alla ricerca.' }));
     return;
   }
-  const table = sortTable(cols, shown, stView.nodeSort, s => { stView.nodeSort = s; renderNodes(); });
+  const table = sortTable(cols, rows, stView.nodeSort, s => { stView.nodeSort = s; renderNodes(); }, stView.nodesAll ? Infinity : LIMIT);
   const more = rows.length > LIMIT ? el('button', { className: 'small st-more', textContent: stView.nodesAll ? 'Mostra meno' : `Mostra tutti (${rows.length})` }) : null;
-  if (more) more.onclick = () => { stView.nodesAll = !stView.nodesAll; renderNodes(); };
+  if (more) more.onclick = () => {
+    stView.nodesAll = !stView.nodesAll; renderNodes();
+    if (!stView.nodesAll) box.closest('section').scrollIntoView({ block: 'nearest' });   // chiudendo, non restare in fondo alla pagina
+  };
   box.replaceChildren(table, more || '');
 }
 document.querySelectorAll('#st-nfilter button').forEach(b => b.onclick = () => { if (stats) nodeFilter(b.dataset.f); });
