@@ -8,17 +8,17 @@ import { map, isPhone, lastMarkers, drawRoutes, redrawTracks, refreshLegend, rou
 // letture, all'ora o in % del tempo. Dopo un riavvio del nodo ripartono da zero: quel tratto si salta.
 const sum = (...v) => v.some(x => x == null) ? null : v.reduce((a, b) => a + b, 0);
 export const METRICS = {
-  bat: { label: 'Batteria', unit: 'V', dec: 2, get: h => h.bat_mv ? h.bat_mv / 1000 : null, pad: 0.05, color: '#2fb38a' },
-  noise: { label: 'Rumore', unit: 'dBm', dec: 0, get: h => h.noise, pad: 1, color: '#e8c547' },
-  snr: { label: 'SNR', unit: 'dB', dec: 1, get: h => h.snr, pad: 0.5, color: '#5aa9ff' },
-  rssi: { label: 'RSSI', unit: 'dBm', dec: 0, get: h => h.rssi, pad: 1, color: '#c77dff' },
-  rx: { label: 'Ricevuti', unit: '/h', dec: 0, rate: 'h', get: h => h.nb_recv, pad: 1, color: '#2f80ed' },
-  tx: { label: 'Inviati', unit: '/h', dec: 0, rate: 'h', get: h => h.nb_sent, pad: 1, color: '#ff7a45' },
-  flood: { label: 'Inviati flood', unit: '/h', dec: 0, rate: 'h', get: h => h.sent_flood, pad: 1, color: '#f2994a' },
-  dups: { label: 'Duplicati', unit: '/h', dec: 0, rate: 'h', get: h => sum(h.flood_dups, h.direct_dups), pad: 1, color: '#d6409f' },
-  air: { label: 'Airtime TX', unit: '%', dec: 2, rate: '%', get: h => h.airtime ?? h.tx_air, pad: 0.05, color: '#e5484d' },
-  rxair: { label: 'Airtime RX', unit: '%', dec: 2, rate: '%', get: h => h.rx_airtime ?? h.rx_air, pad: 0.05, color: '#00a3bf' },
-  errs: { label: 'Errori Rx', unit: '/h', dec: 1, rate: 'h', get: h => h.recv_errors, pad: 0.5, color: '#8d6e63' },
+  bat: { label: 'Batteria', unit: 'V', dec: 2, get: h => h.bat_mv ? h.bat_mv / 1000 : null, pad: 0.05, color: '#30d158' },
+  noise: { label: 'Rumore', unit: 'dBm', dec: 0, get: h => h.noise, pad: 1, color: '#ffd60a' },
+  snr: { label: 'SNR', unit: 'dB', dec: 1, get: h => h.snr, pad: 0.5, color: '#64d2ff' },
+  rssi: { label: 'RSSI', unit: 'dBm', dec: 0, get: h => h.rssi, pad: 1, color: '#bf5af2' },
+  rx: { label: 'Ricevuti', unit: '/h', dec: 0, rate: 'h', get: h => h.nb_recv, pad: 1, color: '#0a84ff' },
+  tx: { label: 'Inviati', unit: '/h', dec: 0, rate: 'h', get: h => h.nb_sent, pad: 1, color: '#ff9f0a' },
+  flood: { label: 'Inviati flood', unit: '/h', dec: 0, rate: 'h', get: h => h.sent_flood, pad: 1, color: '#ffb340' },
+  dups: { label: 'Duplicati', unit: '/h', dec: 0, rate: 'h', get: h => sum(h.flood_dups, h.direct_dups), pad: 1, color: '#ff375f' },
+  air: { label: 'Airtime TX', unit: '%', dec: 2, rate: '%', get: h => h.airtime ?? h.tx_air, pad: 0.05, color: '#ff453a' },
+  rxair: { label: 'Airtime RX', unit: '%', dec: 2, rate: '%', get: h => h.rx_airtime ?? h.rx_air, pad: 0.05, color: '#40c8e0' },
+  errs: { label: 'Errori Rx', unit: '/h', dec: 1, rate: 'h', get: h => h.recv_errors, pad: 0.5, color: '#ac8e68' },
 };
 function metricPoints(history, m) {
   if (!m.rate) return history.map(h => [h.ts, m.get(h)]).filter(p => p[1] != null);
@@ -94,7 +94,7 @@ export function spark(pts, color, pad, label) {
   if (vmax - vmin < pad * 2) { vmin -= pad; vmax += pad; }
   const d = pts.map(([t, v], i) => `${i ? 'L' : 'M'}${((t - t0) / (t1 - t0 || 1) * 298 + 1).toFixed(1)},${(32 - (v - vmin) / (vmax - vmin) * 30).toFixed(1)}`).join('');
   const path = document.createElementNS(ns, 'path');
-  path.setAttribute('d', d); path.setAttribute('fill', 'none'); path.setAttribute('stroke', color || '#2fb38a'); path.setAttribute('stroke-width', '1.6');
+  path.setAttribute('d', d); path.setAttribute('fill', 'none'); path.setAttribute('stroke', color || '#30d158'); path.setAttribute('stroke-width', '1.6');
   path.setAttribute('vector-effect', 'non-scaling-stroke');
   const title = document.createElementNS(ns, 'title'); title.textContent = label;
   svg.append(title, path); return svg;
@@ -121,7 +121,7 @@ export function sensorBlock(t) {
       return b;
     }));
     const chart = pts.length < 2 ? el('p', { className: 'muted', style: 'margin:6px 0 0;font-size:12.5px', textContent: `${name(cur)}: pochi dati nel periodo` })
-      : el('div', {}, spark(pts, '#e8c547', cur.dec ? Math.pow(10, -cur.dec) * 5 : 1, name(cur)),
+      : el('div', {}, spark(pts, '#ffd60a', cur.dec ? Math.pow(10, -cur.dec) * 5 : 1, name(cur)),
         el('div', { className: 'spark-range' }, el('span', { textContent: `min ${fmtSensor(cur, Math.min(...vals))}` }),
           el('span', { textContent: `max ${fmtSensor(cur, Math.max(...vals))}` })));
     box.replaceChildren(

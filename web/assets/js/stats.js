@@ -17,8 +17,8 @@ const fmtDate = ts => ts ? new Date(ts * 1000).toLocaleDateString('it-IT', { day
 const WEEKDAYS = ['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom'];
 const WEEKDAYS_FULL = ['lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato', 'domenica'];
 // rampa sequenziale (un solo blu, dal vicino allo sfondo al più chiaro) e colori di stato
-const RAMP = ['#0e3d7e', '#1757ac', '#2370cd', '#338ced', '#6aabf1', '#9dc8f7'];
-const ST_COLORS = { good: '#0aac23', warn: '#fbb315', serious: '#f18a59', crit: '#dc3c3d', none: '#262c30' };
+const RAMP = ['#0a3a70', '#0b4f9a', '#0a66cc', '#0a84ff', '#409cff', '#8ac2ff'];
+const ST_COLORS = { good: '#30d158', warn: '#ffd60a', serious: '#ff9f0a', crit: '#ff453a', none: '#3a3a3c' };
 
 let stats = null, statsAt = 0, statsTimer = null, statsBusy = false;
 const stView = { nodeFilter: 'all', nodeSort: { key: 'last_seen', asc: false }, cmpSort: { key: 'name', asc: true },
@@ -102,7 +102,7 @@ function barChart(items, { value, tip, xlab, h = 130, fmt = v => fmtN(v) }) {
 }
 // linea nel tempo con mirino: pts = [[ts, valore]]
 // dash: punti di una previsione, tratteggiati dopo l'ultimo valore misurato
-function lineChart(pts, { color = '#338ced', h = 120, fmt = v => fmtN(v, 1), thr = null, thrLabel = '', label = '', dash = null, dashColor = '#e76624' }) {
+function lineChart(pts, { color = '#0a84ff', h = 120, fmt = v => fmtN(v, 1), thr = null, thrLabel = '', label = '', dash = null, dashColor = '#ff9f0a' }) {
   return w => {
     if (pts.length < 2) return el('p', { className: 'muted', textContent: 'Pochi dati nel periodo.' });
     const padL = 44, padR = 6, padT = 8, padB = 18, pw = w - padL - padR, ph = h - padT - padB;
@@ -129,10 +129,10 @@ function lineChart(pts, { color = '#338ced', h = 120, fmt = v => fmtN(v, 1), thr
       const d = [pts.at(-1)].concat(dash);
       svg.append(sv('path', { d: d.map(([t, v], i) => `${i ? 'L' : 'M'}${X(t).toFixed(1)},${Y(v).toFixed(1)}`).join(''),
         fill: 'none', stroke: dashColor, 'stroke-width': 2, 'stroke-dasharray': '5 4' }));
-      dash.forEach(([t, v]) => svg.append(sv('circle', { cx: X(t), cy: Y(v), r: 3, fill: '#171b1e', stroke: dashColor, 'stroke-width': 2 })));
+      dash.forEach(([t, v]) => svg.append(sv('circle', { cx: X(t), cy: Y(v), r: 3, fill: '#1c1c1e', stroke: dashColor, 'stroke-width': 2 })));
     }
     const cross = sv('line', { class: 'cross', y1: padT, y2: padT + ph, visibility: 'hidden' });
-    const dotM = sv('circle', { r: 4, fill: color, stroke: '#171b1e', 'stroke-width': 2, visibility: 'hidden' });
+    const dotM = sv('circle', { r: 4, fill: color, stroke: '#1c1c1e', 'stroke-width': 2, visibility: 'hidden' });
     const hit = sv('rect', { class: 'hit', x: padL, y: padT, width: pw, height: ph });
     const near = e => {
       const r = svg.getBoundingClientRect(), x = e.clientX - r.left;
@@ -233,7 +233,7 @@ function kpiDelta(cur, prev, { unit = '', dec = 0, pct = false, invert = false, 
   return el('span', { className: 'kd ' + (good ? 'up' : 'down'), title: `${than}: prima ${fmtN(prev, dec)}${unit}${rel}`,
     textContent: `${d > 0 ? '▲' : '▼'} ${d > 0 ? '+' : ''}${fmtN(d, dec)}${unit} ${than}` });
 }
-function kpiSpark(vals, color = '#338ced') {
+function kpiSpark(vals, color = '#0a84ff') {
   const pts = vals.map((v, i) => [i, v ?? 0]);
   if (pts.length < 2) return null;
   const sp = spark(pts, color, 0.5, '');
@@ -272,7 +272,7 @@ function renderKpi(s) {
     kpi('Nodi conosciuti', fmtN(s.nodes), 'da quando è attivo lo storico', kpiDelta(s.nodes, p.nodes, { than: 'in 7 giorni' }),
       null, () => goTo('st-nodes', () => nodeFilter('all')), 'Vai all\'elenco dei nodi'),
     kpi('Nuovi', fmtN(s.new_7d), 'negli ultimi 7 giorni', kpiDelta(s.new_7d, p.new_7d, { than: 'sui 7 giorni prima' }),
-      kpiSpark(days.map(d => d.new), '#0aac23'), () => goTo('st-nodes', () => nodeFilter('new')), 'Mostra i nodi nuovi'),
+      kpiSpark(days.map(d => d.new), '#30d158'), () => goTo('st-nodes', () => nodeFilter('new')), 'Mostra i nodi nuovi'),
     kpi('Spariti', fmtN(s.gone), `zitti da più di ${s.gone_h} ore`, null, null, () => goTo('st-nodes', () => nodeFilter('gone')), 'Mostra i nodi spariti',
       s.gone ? 'warn' : ''),
     kpi('Advert', fmtN(s.adverts_24h), 'ricevuti nelle ultime 24 ore', kpiDelta(s.adverts_24h, p.adverts_24h, { than: 'da ieri' }),
@@ -450,7 +450,7 @@ function renderBattery(list) {
     return el('div', { className: 'st-rep' },
       el('div', { className: 'st-rep-head' }, el('b', {}, b.name), el('span', { className: 'st-pcts' }, el('strong', { textContent: b.volts == null ? '—' : fmtN(b.volts, 2) + ' V' }))),
       ...lines.map(l => el('p', { className: 'st-batt-line' }, l)),
-      chartBox(lineChart(b.points.map(([t, mv]) => [t, mv / 1000]), { color: '#0aac23', fmt: v => fmtN(v, 2), thr: b.threshold_v, thrLabel: 'soglia ' + thr, label: 'Batteria ', dash })),
+      chartBox(lineChart(b.points.map(([t, mv]) => [t, mv / 1000]), { color: '#30d158', fmt: v => fmtN(v, 2), thr: b.threshold_v, thrLabel: 'soglia ' + thr, label: 'Batteria ', dash })),
       sun);
   }));
 }
@@ -507,7 +507,7 @@ function renderLinks(list) {
     const delta = d == null ? el('span', { textContent: 'nessun confronto (serve una settimana di dati)' })
       : el('span', { className: 'st-delta ' + (d <= -1 ? 'down' : d >= 1 ? 'up' : ''),
         textContent: (d <= -1 ? '▼ ' : d >= 1 ? '▲ ' : '= ') + fmtN(Math.abs(d), 1) + ' dB rispetto alla settimana prima' });
-    const sp = spark(l.points, '#338ced', 0.5, `SNR ${fmtN(l.min, 1)} – ${fmtN(l.max, 1)} dB in 30 giorni`);
+    const sp = spark(l.points, '#0a84ff', 0.5, `SNR ${fmtN(l.min, 1)} – ${fmtN(l.max, 1)} dB in 30 giorni`);
     const row = el('div', { className: 'st-link' },
       el('div', { className: 't', title: `${l.from} sente ${l.to}` }, `${l.from} → ${l.to}`, l.kind === 'gateway' ? el('span', { className: 'st-tag', textContent: 'diretto' }) : null),
       el('div', { className: 'm' }, `ora ${fmtN(l.last, 1)} dB · media 7g ${l.avg_7d == null ? '—' : fmtN(l.avg_7d, 1) + ' dB'}`, el('br'), delta),

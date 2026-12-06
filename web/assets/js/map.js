@@ -267,9 +267,9 @@ export function redrawTracks(trackers) {
 }
 
 // ---------- mappa della rete: nodi con posizione e collegamenti tra vicini
-export const snrColor = v => v == null ? '#8a918f' : v >= 5 ? '#3ccf8e' : v >= 0 ? '#e8c547' : '#ff7a45';
-const PATH_COLOR = '#9b7fe6';
-const HEARD_COLOR = '#2f7de1';
+export const snrColor = v => v == null ? '#8e8e93' : v >= 5 ? '#30d158' : v >= 0 ? '#ffd60a' : '#ff9f0a';
+const PATH_COLOR = '#bf5af2';
+const HEARD_COLOR = '#0a84ff';
 let netHidden = [];   // ripetitori dei percorsi senza posizione: i loro tratti non si possono disegnare
 const NODE_CLS = { 'ripetitore': 'rep', 'companion': 'cmp', 'room server': 'room' };
 export async function loadNetwork() {
@@ -289,7 +289,7 @@ export async function loadNetwork() {
     const uses = (l.routes || []).length;
     const style = heard ? { color: HEARD_COLOR, weight: Math.min(6, 1.5 + Math.log10(1 + l.heard) * 1.5), opacity: .8, dashArray: null }
       : path ? { color: PATH_COLOR, weight: Math.min(6, 2 + Math.log2(1 + uses)), opacity: .75, dashArray: l.ambiguous ? '2 6' : '8 6' }
-        : direct ? { color: '#8a918f', weight: 2, opacity: .85, dashArray: '5 6' }
+        : direct ? { color: '#8e8e93', weight: 2, opacity: .85, dashArray: '5 6' }
           : { color: snrColor(l.snr), weight: 3, opacity: .85, dashArray: null };
     const lines = [direct ? 'sentito direttamente dal gateway'
       : heard ? 'sentiti tra loro: tratto letto nei pacchetti ricevuti'
@@ -322,7 +322,7 @@ export async function loadNetwork() {
 // ---------- mappa della copertura: dove il dispositivo risponde e dove no (solo con login)
 let covDays = 30;
 try { covDays = +localStorage.getItem('covDays') || 30; } catch (e) { }
-const covColor = r => r >= .8 ? '#3ccf8e' : r >= .5 ? '#e8c547' : r > 0 ? '#ff7a45' : '#e5484d';
+const covColor = r => r >= .8 ? '#30d158' : r >= .5 ? '#ffd60a' : r > 0 ? '#ff9f0a' : '#ff453a';
 const covLegend = L.control({ position: 'bottomleft' });
 covLegend.onAdd = () => {
   const d = L.DomUtil.create('div', 'net-legend cov-legend');
@@ -384,12 +384,12 @@ export function refreshLegend() {
     parts.push(el('div', { className: 'lg' }, el('i', { className: 'pt last' }), 'ultima posizione'),
       el('div', { className: 'lg' }, el('i', { className: 'pt' }), 'posizioni precedenti (tocca per i dettagli)'));
   }
-  if (map.hasLayer(routeLayer)) parts.push(lgLine('#c9cfcc', 'percorso dell\'ultima risposta (via ripetitori)', true));
+  if (map.hasLayer(routeLayer)) parts.push(lgLine('#d1d1d6', 'percorso dell\'ultima risposta (via ripetitori)', true));
   if (map.hasLayer(netLayer)) {
     parts.push(el('b', { textContent: 'Rete MeshCore' }),
       lgIcon('gw', 'gateway'), lgIcon('rep', 'ripetitore'), lgIcon('cmp', 'companion'), lgIcon('room', 'room server'), lgIcon('oth', 'altro'),
-      lgLine('#3ccf8e', 'vicini tra ripetitori, SNR ≥ 5 dB'), lgLine('#e8c547', 'SNR 0–5 dB'), lgLine('#ff7a45', 'SNR < 0 dB'),
-      lgLine('#8a918f', 'sentito direttamente dal gateway', true),
+      lgLine('#30d158', 'vicini tra ripetitori, SNR ≥ 5 dB'), lgLine('#ffd60a', 'SNR 0–5 dB'), lgLine('#ff9f0a', 'SNR < 0 dB'),
+      lgLine('#8e8e93', 'sentito direttamente dal gateway', true),
       lgLine(HEARD_COLOR, 'sentiti tra loro nei pacchetti (più spesso = più traffico)'),
       lgLine(PATH_COLOR, 'percorso salvato in rubrica', true));
     if (netHidden.length) parts.push(el('div', { className: 'lg muted', textContent: `non disegnati (senza posizione o sconosciuti): ${netHidden.slice(0, 5).join(', ')}${netHidden.length > 5 ? ` e altri ${netHidden.length - 5}` : ''}` }));

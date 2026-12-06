@@ -2,7 +2,7 @@ import sqlite3
 import threading
 import time
 
-COLORS = ["#2fb38a", "#ff7a45", "#5aa9ff", "#e8c547", "#c77dff", "#ff5c8a"]
+COLORS = ["#30d158", "#ff9f0a", "#64d2ff", "#ffd60a", "#bf5af2", "#ff375f"]   # colori di sistema Apple (tema scuro)
 
 # colonne aggiunte a repeater_status -> campo della risposta di stato (meshcore)
 REPEATER_EXTRA = {
