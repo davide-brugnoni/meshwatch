@@ -648,7 +648,7 @@ $('add-rep').onclick = () => repForm(null);
 $('add-user').onclick = () => userForm(null);
 
 // ---------- rubrica del gateway
-let ctc = null;
+let ctc = null, ctcAll = false;
 export async function loadContacts() {
   try { ctc = await api('/api/contacts'); }
   catch (e) { if (e.message !== 'login') $('ctc-list').replaceChildren(el('p', { className: 'muted', textContent: 'Rubrica non disponibile: ' + e.message })); return; }
@@ -661,8 +661,9 @@ function renderContacts() {
   const list = ctc.contacts.filter(c => (!type || (type === 'fav' ? c.favorite : c.type === type)) && (!q || c.name.toLowerCase().includes(q) || c.public_key.startsWith(q)))
     .sort((a, b) => (b.favorite - a.favorite) || (b.last_advert || 0) - (a.last_advert || 0));
   const box = $('ctc-list'); box.replaceChildren();
+  const LIMIT = 10;   // i primi (preferiti e sentiti di recente); il resto col pulsante, la scheda resta corta
   if (!list.length) box.append(el('p', { className: 'muted', textContent: ctc.contacts.length ? (type === 'fav' && !q ? 'Nessun preferito: tocca ☆ Preferito su un contatto per aggiungerlo.' : 'Nessun contatto corrisponde alla ricerca.') : 'La rubrica del gateway è vuota.' }));
-  list.forEach(c => {
+  (ctcAll ? list : list.slice(0, LIMIT)).forEach(c => {
     const enc_ = encodeURIComponent(c.public_key);
     const fav = el('button', { className: 'small', textContent: c.favorite ? '★ Preferito' : '☆ Preferito', title: c.favorite ? 'Togli dai preferiti' : 'Aggiungi ai preferiti' });
     fav.onclick = () => action(fav, () => post(`/api/contacts/${enc_}/favorite`, { on: !c.favorite }), c.favorite ? 'Tolto dai preferiti' : 'Aggiunto ai preferiti').then(loadContacts);
@@ -685,6 +686,11 @@ function renderContacts() {
       el('span', { className: 'name' }, c.favorite ? el('span', { className: 'star', textContent: '★' }) : null, c.name),
       el('span', { className: 'info mono', textContent: info.join(' · ') }), acts));
   });
+  if (list.length > LIMIT) {
+    const more = el('button', { className: 'small st-more', textContent: ctcAll ? 'Mostra meno' : `Mostra tutti (${list.length})` });
+    more.onclick = () => { ctcAll = !ctcAll; renderContacts(); if (!ctcAll) box.scrollIntoView({ block: 'nearest' }); };
+    box.append(more);
+  }
   const pend = ctc.pending || [];
   $('ctc-pending-box').hidden = !pend.length;
   $('ctc-pending').replaceChildren(...pend.map(c => {
@@ -755,6 +761,8 @@ function renderClean(r) {
   }
   if (r.last_run) parts.push(`Ultima pulizia ${fmtAgo(r.last_run)}: ${r.last_removed} tolti.`);
   $('clean-preview').textContent = parts.join(' ');
+  $('clean-sum').textContent = (r.enabled ? `automatica ogni notte, oltre ${r.days} giorni` : 'automatica spenta')
+    + (p && p.remove.length ? ` · ${p.remove.length} da togliere` : '');
   $('clean-run').disabled = !p || !p.remove.length;
 }
 export async function loadClean() {

@@ -292,6 +292,12 @@
     <h2>Gateway (radio collegata al Raspberry)</h2>
     <div id="gw-info" class="grid stats mono"><p class="muted">Caricamento…</p></div>
     <div id="gw-chart"></div>
+    <div class="formacts">
+      <button type="button" id="gw-reload">Aggiorna dati</button>
+      <button type="button" id="gw-advert">Advert</button>
+      <button type="button" id="gw-reboot" class="danger">Riavvia gateway</button>
+    </div>
+    <details class="adm-fold"><summary>Impostazioni radio <small>nome, potenza, posizione, frequenza</small></summary>
     <form class="edit" id="form-gw">
       <label>Nome <input name="gw_name" maxlength="31" required></label>
       <label>Potenza TX (dBm) <input type="number" name="tx_power" min="1" max="30"></label>
@@ -304,14 +310,10 @@
         <option>41.7</option><option>62.5</option><option>125</option><option>250</option><option>500</option></select></label>
       <label>Spreading factor <select name="radio_sf"><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option><option>11</option><option>12</option></select></label>
       <label>Coding rate <select name="radio_cr"><option>5</option><option>6</option><option>7</option><option>8</option></select></label>
-      <div class="formacts">
-        <button class="primary">Salva</button>
-        <button type="button" id="gw-reload">Aggiorna dati</button>
-        <button type="button" id="gw-advert">Advert</button>
-        <button type="button" id="gw-reboot" class="danger">Riavvia gateway</button>
-      </div>
+      <div class="formacts"><button class="primary">Salva</button></div>
+      <p class="note warn">Frequenza, bandwidth, SF e CR devono essere identici a quelli della tua rete: se li sbagli il gateway non sente più nessun nodo.</p>
     </form>
-    <p class="note warn">Frequenza, bandwidth, SF e CR devono essere identici a quelli della tua rete: se li sbagli il gateway non sente più nessun nodo.</p>
+    </details>
   </section>
 <section class="card">
     <h2>Firmware MeshCore</h2>
@@ -359,7 +361,7 @@
       <div class="list" id="ctc-pending"></div>
     </div>
     <div class="list" id="ctc-list" style="margin-top:8px"><p class="muted">Caricamento…</p></div>
-    <h3>Pulizia della rubrica</h3>
+    <details class="adm-fold"><summary>Pulizia della rubrica <small id="clean-sum"></small></summary>
     <form class="edit" id="form-clean">
       <label class="switch"><input type="checkbox" name="enabled"> <span>Pulizia automatica ogni notte <small>dalle 4, una volta al giorno, con un messaggio su Telegram</small></span></label>
       <label>Togli i contatti non sentiti da (giorni) <input type="number" name="days" min="7" max="365" value="30" required></label>
@@ -367,6 +369,7 @@
       <div class="formacts"><button class="primary">Salva</button><button type="button" id="clean-run" class="danger">Pulisci ora</button></div>
     </form>
     <p class="note" id="clean-preview"></p>
+    </details>
     <details class="help"><summary>Come funziona</summary><p>Preferito: per i dispositivi da seguire, il gateway deve essere tra i preferiti <em>del dispositivo</em>; qui imposti i preferiti del gateway (con ☆/★ Preferito su ogni contatto; "★ solo preferiti" li mostra tutti insieme; da Telegram con /preferiti).
       "Azzera percorso" fa ripartire la ricerca del percorso (utile se un nodo non risponde più dopo che è cambiato un ripetitore). La rubrica della radio gateway ha un limite di contatti: rimuovi quelli che non servono.</p>
       <p>Pulizia: toglie i contatti che non si sentono da più dei giorni scelti. Non tocca mai i <b>preferiti</b>, i contatti usati dai dispositivi seguiti e dai ripetitori configurati, né quelli di cui non si sa quando sono stati sentiti. "Ultima volta" è la più recente tra l'advert ricevuto dal gateway e l'ora scritta nell'advert. Un contatto tolto rientra da solo al suo prossimo advert (con l'aggiunta manuale attiva, finisce tra quelli in attesa).</p></details>
@@ -390,6 +393,11 @@
       Se all'ora scelta il Raspberry era spento, arriva appena riparte (entro mezz'ora). Si può cambiare anche dal bot: <span class="mono">/riepilogo 21:00</span> oppure <span class="mono">/riepilogo no</span>.</p></details>
   </section>
   <section class="card">
+    <h2>Grafici negli avvisi</h2>
+    <label class="switch"><input type="checkbox" id="tg-charts"> <span>Avvisi con il grafico delle ultime 48 ore <small>batteria bassa, ripetitore muto, soglie dei sensori, previsione solare</small></span></label>
+    <details class="help"><summary>Come funziona</summary><p>L'avviso arriva come immagine con il testo sotto, così si vede subito se la batteria è calata piano o di colpo, o da quando il ripetitore non risponde. I pulsanti restano. Senza Pillow o senza dati arriva solo il testo. Tutti i grafici si chiedono al bot con <span class="mono">/grafico</span> o il pulsante 📈 Grafici.</p></details>
+  </section>
+<section class="card">
     <h2>Avvisi nodi</h2>
     <form class="edit" id="form-nodes-alert">
       <label class="switch"><input type="checkbox" name="new"> Nuovo nodo sentito</label>
@@ -402,12 +410,7 @@
     <details class="help"><summary>Come funziona</summary><p>Il gateway ascolta gli advert di tutti i nodi della zona. Con "Nuovo nodo" arriva un messaggio quando si sente un nodo mai visto prima; con "Nodi che non si sentono più" quando un nodo tace da più delle ore scelte, e di nuovo quando torna.
       I ripetitori configurati in Gestione → Rete hanno già il loro avviso ("non risponde da più di 3 ore"). Le statistiche sono nella scheda Statistiche.</p></details>
   </section>
-  <section class="card">
-    <h2>Grafici negli avvisi</h2>
-    <label class="switch"><input type="checkbox" id="tg-charts"> <span>Avvisi con il grafico delle ultime 48 ore <small>batteria bassa, ripetitore muto, soglie dei sensori, previsione solare</small></span></label>
-    <details class="help"><summary>Come funziona</summary><p>L'avviso arriva come immagine con il testo sotto, così si vede subito se la batteria è calata piano o di colpo, o da quando il ripetitore non risponde. I pulsanti restano. Senza Pillow o senza dati arriva solo il testo. Tutti i grafici si chiedono al bot con <span class="mono">/grafico</span> o il pulsante 📈 Grafici.</p></details>
-  </section>
-  <section class="card">
+    <section class="card">
     <h2>Backup su Telegram</h2>
     <form class="edit" id="form-tgb">
       <label class="switch"><input type="checkbox" name="backup_telegram"> Backup settimanale alle chat admin</label>
@@ -497,6 +500,18 @@
     <p class="note" id="sys-note"></p>
   </section>
 <section class="card">
+    <h2>Manutenzione</h2>
+    <div id="mnt-info" class="grid stats mono"><p class="muted">Caricamento…</p></div>
+    <form class="edit" id="form-mnt">
+      <label>Conserva i dati per (giorni, 0 = per sempre) <input type="number" name="retention_days" min="0" max="3650"></label>
+      <div class="formacts"><button class="primary">Salva</button></div>
+    </form>
+    <div class="row">
+      <button id="mnt-purge">Pulisci ora</button>
+    </div>
+    <details class="help"><summary>Come funziona</summary><p>La pulizia gira da sola una volta al giorno: cancella posizioni, statistiche dei ripetitori e della rete, comandi, messaggi e registro più vecchi del limite. Restano sempre l'ultima posizione di ogni dispositivo e l'ultimo stato di ogni ripetitore. Le impostazioni non vengono mai toccate.</p></details>
+  </section>
+<section class="card">
     <h2>Aggiornamento programma</h2>
     <div id="upd-info" class="grid stats mono"><p class="muted">Caricamento…</p></div>
     <p class="note warn" id="upd-warn" hidden></p>
@@ -509,16 +524,20 @@
       Se la nuova versione non parte, al terzo tentativo torna da sola a quella precedente.</p></details>
   </section>
 <section class="card">
-    <h2>Manutenzione</h2>
-    <div id="mnt-info" class="grid stats mono"><p class="muted">Caricamento…</p></div>
-    <form class="edit" id="form-mnt">
-      <label>Conserva i dati per (giorni, 0 = per sempre) <input type="number" name="retention_days" min="0" max="3650"></label>
+    <h2>Cache delle mappe</h2>
+    <div id="tc-info" class="grid stats mono"><p class="muted">Caricamento…</p></div>
+    <form class="edit" id="form-tc">
+      <label class="switch"><input type="checkbox" name="enabled"> Tessere delle mappe salvate sul Raspberry</label>
+      <label>Spazio massimo sulla SD (MB) <input type="number" name="max_mb" min="50" max="20000" step="50"></label>
       <div class="formacts"><button class="primary">Salva</button></div>
     </form>
     <div class="row">
-      <button id="mnt-purge">Pulisci ora</button>
+      <button id="tc-clear">Svuota cache</button>
+      <button id="tc-reload">Aggiorna</button>
     </div>
-    <details class="help"><summary>Come funziona</summary><p>La pulizia gira da sola una volta al giorno: cancella posizioni, statistiche dei ripetitori e della rete, comandi, messaggi e registro più vecchi del limite. Restano sempre l'ultima posizione di ogni dispositivo e l'ultimo stato di ogni ripetitore. Le impostazioni non vengono mai toccate.</p></details>
+    <details class="help"><summary>Come funziona</summary><p>Le tessere di OpenStreetMap, CyclOSM e OpenTopoMap passano dal Raspberry, che conserva quelle già viste: le zone che guardi di solito si aprono subito e restano visibili anche senza Internet.
+      Si salvano solo le zone aperte sulla mappa (le regole di OpenStreetMap non permettono di scaricare intere regioni). Quando il server dice che una tessera è scaduta, il Raspberry chiede se è cambiata.
+      Superato lo spazio massimo si cancellano quelle usate meno di recente. Le mappe satellitari arrivano sempre direttamente da Internet.</p></details>
   </section>
 <section class="card wide" id="bk-card">
     <h2>Backup</h2>
@@ -553,22 +572,6 @@
     <details class="help"><summary>Backup con password</summary><p>Con la password, i file nello zip sono cifrati (AES-256): vale per tutti i backup scaricati e per quello su Telegram. Il file LEGGIMI.txt resta leggibile.
       Su Windows lo zip si apre con <strong>7-Zip</strong> (gratuito): Esplora risorse non apre questo tipo di zip. Su Linux: <span class="mono">7z x</span> (pacchetto p7zip-full).
       Il Raspberry conserva la password per i backup automatici: protegge le copie che escono dal Raspberry, non la SD. Se la dimentichi i backup fatti con quella password non si aprono più: annotala in un posto sicuro.</p></details>
-  </section>
-<section class="card">
-    <h2>Cache delle mappe</h2>
-    <div id="tc-info" class="grid stats mono"><p class="muted">Caricamento…</p></div>
-    <form class="edit" id="form-tc">
-      <label class="switch"><input type="checkbox" name="enabled"> Tessere delle mappe salvate sul Raspberry</label>
-      <label>Spazio massimo sulla SD (MB) <input type="number" name="max_mb" min="50" max="20000" step="50"></label>
-      <div class="formacts"><button class="primary">Salva</button></div>
-    </form>
-    <div class="row">
-      <button id="tc-clear">Svuota cache</button>
-      <button id="tc-reload">Aggiorna</button>
-    </div>
-    <details class="help"><summary>Come funziona</summary><p>Le tessere di OpenStreetMap, CyclOSM e OpenTopoMap passano dal Raspberry, che conserva quelle già viste: le zone che guardi di solito si aprono subito e restano visibili anche senza Internet.
-      Si salvano solo le zone aperte sulla mappa (le regole di OpenStreetMap non permettono di scaricare intere regioni). Quando il server dice che una tessera è scaduta, il Raspberry chiede se è cambiata.
-      Superato lo spazio massimo si cancellano quelle usate meno di recente. Le mappe satellitari arrivano sempre direttamente da Internet.</p></details>
   </section>
   <section class="card wide" id="rst-card">
     <h2>Ripristina un backup</h2>
