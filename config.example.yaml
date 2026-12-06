@@ -38,6 +38,9 @@ repeaters:
     password: "cambiami"
 repeater_interval_min: 60
 repeater_low_battery_v: 3.4   # anche per la previsione della batteria (scheda Statistiche)
+# Limite di trasmissione (duty cycle) in % del tempo, per Statistiche → Occupazione del canale.
+# Se manca si ricava dalla frequenza della radio (10% a 869,4–869,65 MHz, 1% nel resto della 868 MHz); 0 = nessun limite.
+# duty_cycle_pct: 10
 
 telegram:
   token: "123456:ABC-il-token-di-BotFather"

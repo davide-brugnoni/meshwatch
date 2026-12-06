@@ -13,6 +13,7 @@ previsione della batteria, confronto tra ripetitori e qualità dei collegamenti 
 """
 import asyncio
 import logging
+import math
 import threading
 import time
 from datetime import date, datetime, timedelta
@@ -27,6 +28,7 @@ ADVERT = 4
 TRACE = 9            # nel percorso di un trace ci sono gli SNR, non i prefissi dei ripetitori
 FLOOD_ROUTES = (0, 1)   # flood con e senza codice di trasporto: ogni ripetitore aggiunge il suo prefisso
 GONE_MODES = ("off", "repeaters", "all")
+WEEKDAYS_IT = ["lun", "mar", "mer", "gio", "ven", "sab", "dom"]
 DAY = 86400
 
 
@@ -65,6 +67,72 @@ def counter_rates(history, get, uptime="uptime"):
         inc += vb - va
         secs += dt
     return (inc, secs) if secs else (None, None)
+
+
+def km(lat1, lon1, lat2, lon2):
+    """Distanza in linea d'aria in km (formula dell'emisenoverso)."""
+    if None in (lat1, lon1, lat2, lon2):
+        return None
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp, dl = p2 - p1, math.radians(lon2 - lon1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * 6371.0 * math.asin(min(1.0, math.sqrt(a)))
+
+
+def _pos(lat, lon):
+    """Posizione valida o None (0,0 = nessuna posizione)."""
+    if lat is None or lon is None or (lat == 0 and lon == 0):
+        return None
+    return (lat, lon)
+
+
+# limiti di trasmissione (duty cycle) delle bande libere europee, ETSI EN 300 220:
+# (da MHz, a MHz, % del tempo, nome della banda). Fuori da queste bande non c'è un limite.
+DUTY_BANDS = [
+    (869.4, 869.65, 10.0, "869,4–869,65 MHz (10%)"),
+    (868.7, 869.2, 0.1, "868,7–869,2 MHz (0,1%)"),
+    (863.0, 870.0, 1.0, "863–870 MHz (1%)"),
+    (433.05, 434.79, 10.0, "433 MHz (10%)"),
+]
+
+
+def duty_limit(freq_mhz, override=None):
+    """(limite in % del tempo, descrizione) per la frequenza della radio. override dal config
+    (duty_cycle_pct): 0 = nessun limite."""
+    if override is not None:
+        try:
+            v = float(override)
+            return (v, f"impostato nel config ({v:g}%)") if v > 0 else (None, "nessun limite (config)")
+        except (TypeError, ValueError):
+            pass
+    try:
+        f = float(freq_mhz)
+    except (TypeError, ValueError):
+        return None, None
+    for lo, hi, pct, name in DUTY_BANDS:
+        if lo <= f <= hi:
+            return pct, name
+    return None, "nessun limite di tempo per questa frequenza"
+
+
+def air_buckets(hist, tx_get, rx_get, bucket=3600, uptime="uptime"):
+    """Airtime (tx e rx) per intervallo di tempo, in % del tempo: {inizio: [tx_s, rx_s, secondi]}.
+    I contatori crescono di continuo; dopo un riavvio ripartono e quel tratto si salta."""
+    out = {}
+    for a, b in zip(hist, hist[1:]):
+        dt = b["ts"] - a["ts"]
+        ta, tb, ra, rb = tx_get(a), tx_get(b), rx_get(a), rx_get(b)
+        if dt <= 0 or dt > 6 * 3600 or ta is None or tb is None or tb < ta:
+            continue
+        if a.get(uptime) is not None and b.get(uptime) is not None and b[uptime] < a[uptime]:
+            continue
+        rx = rb - ra if ra is not None and rb is not None and rb >= ra else 0
+        k = b["ts"] - b["ts"] % bucket
+        cur = out.setdefault(k, [0, 0, 0])
+        cur[0] += tb - ta
+        cur[1] += rx
+        cur[2] += dt
+    return out
 
 
 def linear_slope(pts):
@@ -345,31 +413,52 @@ class NetStats:
             },
         }
 
-    def nodes(self, now):
+    def nodes(self, now, days=7):
+        """Storico dei nodi. adverts_7d sono sempre gli advert in 7 giorni (riepiloghi, dashboard
+        pubblica); adverts_p quelli nel periodo scelto sulla pagina. dist_km: distanza dal gateway."""
         rows = self.db._all("SELECT key, name, type, first_seen, last_seen, adverts, lat, lon, hops, snr, rssi, seeded "
                             "FROM nodes ORDER BY last_seen DESC LIMIT 1000")
-        week = {r["key"]: r for r in self.db._all(
-            "SELECT key, COUNT(*) AS n, AVG(snr) AS snr, MIN(hops) AS hops FROM node_adverts WHERE ts >= ? GROUP BY key",
-            (now - 7 * DAY,))}
+        q = "SELECT key, COUNT(*) AS n, AVG(snr) AS snr, MIN(hops) AS hops FROM node_adverts WHERE ts >= ? GROUP BY key"
+        week = {r["key"]: r for r in self.db._all(q, (now - 7 * DAY,))}
+        period = week if days == 7 else {r["key"]: r for r in self.db._all(q, (now - days * DAY,))}
+        gw = self._gateway_pos()
         for r in rows:
             w = week.get(r["key"]) or {}
             r["adverts_7d"] = w.get("n", 0)
+            r["adverts_p"] = (period.get(r["key"]) or {}).get("n", 0)
             r["snr_7d"] = round(w["snr"], 1) if w.get("snr") is not None else None
             r["hops_min_7d"] = w.get("hops")
             r["new"] = not r.pop("seeded") and r["first_seen"] >= now - 7 * DAY
+            p = _pos(r["lat"], r["lon"])
+            d = km(*gw, *p) if gw and p else None
+            r["dist_km"] = round(d, 2) if d is not None else None
         return rows
+
+    def _gateway_pos(self):
+        si = self.core.mesh.self_info() if hasattr(self.core.mesh, "self_info") else {}
+        si = si or {}
+        return _pos(si.get("adv_lat", si.get("lat")), si.get("adv_lon", si.get("lon")))
 
     def trend(self, now, days):
         since = now - days * DAY
-        per_day = {d: {"day": d, "nodes": 0, "adverts": 0, "new": 0} for d in _last_days(days)}
-        for r in self.db._all("SELECT date(ts, 'unixepoch', 'localtime') AS d, COUNT(DISTINCT key) AS nodes, "
-                              "COUNT(*) AS adverts FROM node_adverts WHERE ts >= ? GROUP BY d", (since,)):
+        per_day = {d: {"day": d, "nodes": 0, "adverts": 0, "new": 0, "reps": 0, "others": 0} for d in _last_days(days)}
+        # nodi attivi del giorno divisi in: nuovi (comparsi quel giorno), ripetitori, altri nodi già noti
+        for r in self.db._all(
+                "SELECT d, COUNT(*) AS nodes, SUM(adv) AS adverts, SUM(isnew) AS new, "
+                "SUM(CASE WHEN isnew=0 AND type='ripetitore' THEN 1 ELSE 0 END) AS reps FROM ("
+                " SELECT date(a.ts, 'unixepoch', 'localtime') AS d, a.key, COUNT(*) AS adv, n.type AS type,"
+                " CASE WHEN n.seeded=0 AND date(n.first_seen, 'unixepoch', 'localtime') = "
+                "  date(a.ts, 'unixepoch', 'localtime') THEN 1 ELSE 0 END AS isnew"
+                " FROM node_adverts a LEFT JOIN nodes n ON n.key = a.key WHERE a.ts >= ? GROUP BY d, a.key"
+                ") GROUP BY d", (since,)):
             if r["d"] in per_day:
-                per_day[r["d"]].update(nodes=r["nodes"], adverts=r["adverts"])
+                per_day[r["d"]].update(nodes=r["nodes"], adverts=r["adverts"], reps=r["reps"] or 0)
         for r in self.db._all("SELECT date(first_seen, 'unixepoch', 'localtime') AS d, COUNT(*) AS n FROM nodes "
                               "WHERE first_seen >= ? AND seeded=0 GROUP BY d", (since,)):
             if r["d"] in per_day:
                 per_day[r["d"]]["new"] = r["n"]
+        for v in per_day.values():
+            v["others"] = max(0, v["nodes"] - v["reps"] - v["new"])
         # ultime 48 ore, ora per ora: pacchetti sentiti e advert
         start = now - now % 3600 - 47 * 3600
         hours = {start + i * 3600: {"hour": start + i * 3600, "packets": 0, "adverts": 0} for i in range(48)}
@@ -477,8 +566,8 @@ class NetStats:
             out.append(item)
         return out
 
-    def compare(self, now):
-        since = now - DAY
+    def compare(self, now, days=1):
+        since = now - days * DAY
         rows = []
 
         def rate(hist, get, pct=False, uptime="uptime"):
@@ -558,6 +647,234 @@ class NetStats:
                         "samples": len(pts), "points": _thin(pts, 120)})
         out.sort(key=lambda x: (x["delta"] is None, x["delta"] if x["delta"] is not None else 0, -x["last_ts"]))
         return out
+
+    # ---------- occupazione del canale e limite di trasmissione (duty cycle)
+    def _gw_name(self):
+        si = self.core.mesh.self_info() if hasattr(self.core.mesh, "self_info") else {}
+        return (si or {}).get("name") or "Gateway"
+
+    def channel(self, now, days=7):
+        """Quanto è occupato il canale radio e quanto trasmette ogni radio rispetto al limite di legge.
+        Il gateway ascolta sempre: il suo tempo in ricezione + trasmissione è il canale occupato
+        visto da casa. Per ogni radio (gateway e ripetitori configurati) la trasmissione media
+        e quella dell'ora peggiore, confrontate col limite della banda (1% o 10% in Europa)."""
+        since = now - days * DAY
+        si = (self.core.mesh.self_info() or {}) if hasattr(self.core.mesh, "self_info") else {}
+        freq = si.get("radio_freq")
+        limit, band = duty_limit(freq, self.core.cfg.get("duty_cycle_pct"))
+        bucket = 3600 if days <= 7 else 6 * 3600
+        out = {"freq": freq, "limit_pct": limit, "band": band, "bucket_s": bucket, "points": [],
+               "busy_pct": None, "tx_pct": None, "busy_24h": None, "peak": None, "radios": [], "dups_pct": None}
+        pct = lambda a, b: round(a / b * 100, 2) if b else None   # noqa: E731
+
+        def radio(name, kind, hist, tx_get, rx_get):
+            hours = air_buckets(hist, tx_get, rx_get, 3600)
+            if not hours:
+                return None
+            tx = sum(v[0] for v in hours.values())
+            secs = sum(v[2] for v in hours.values())
+            worst = max(hours.items(), key=lambda kv: kv[1][0] / kv[1][2] if kv[1][2] else 0)
+            item = {"name": name, "kind": kind, "tx_pct": pct(tx, secs),
+                    "tx_peak_pct": pct(worst[1][0], worst[1][2]), "tx_peak_ts": worst[0],
+                    "use_pct": None, "hours": len(hours)}
+            if limit and item["tx_peak_pct"] is not None:
+                item["use_pct"] = round(item["tx_peak_pct"] / limit * 100)
+            return item
+
+        gw = self.db.gateway_history(since)
+        if gw:
+            tx_g, rx_g = (lambda h: h.get("tx_air")), (lambda h: h.get("rx_air"))
+            b = air_buckets(gw, tx_g, rx_g, bucket)
+            out["points"] = [[k, pct(v[0] + v[1], v[2]), pct(v[0], v[2])] for k, v in sorted(b.items()) if v[2]]
+            tot = [sum(v[i] for v in b.values()) for i in range(3)]
+            out["busy_pct"], out["tx_pct"] = pct(tot[0] + tot[1], tot[2]), pct(tot[0], tot[2])
+            last = air_buckets([h for h in gw if h["ts"] >= now - DAY - 3600], tx_g, rx_g, 3600)
+            t24 = [sum(v[i] for k, v in last.items() if k >= now - DAY) for i in range(3)]
+            out["busy_24h"] = pct(t24[0] + t24[1], t24[2])
+            hours = air_buckets(gw, tx_g, rx_g, 3600)
+            if hours:
+                k, v = max(hours.items(), key=lambda kv: (kv[1][0] + kv[1][1]) / kv[1][2] if kv[1][2] else 0)
+                out["peak"] = {"ts": k, "busy_pct": pct(v[0] + v[1], v[2])}
+            r = radio(self._gw_name(), "gateway", gw, tx_g, rx_g)
+            if r:
+                out["radios"].append(r)
+        dups = rx = 0
+        for rep in self.db.repeaters():
+            hist = self.db.repeater_history(rep["name"], since)
+            r = radio(rep["name"], "ripetitore", hist, lambda h: h.get("airtime"), lambda h: h.get("rx_airtime"))
+            if r:
+                out["radios"].append(r)
+            d, _ = counter_rates(hist, lambda h: None if h.get("flood_dups") is None else
+                                 (h.get("flood_dups") or 0) + (h.get("direct_dups") or 0))
+            n, _ = counter_rates(hist, lambda h: h.get("nb_recv"))
+            if d is not None and n:
+                dups, rx = dups + d, rx + n
+        out["dups_pct"] = round(dups / rx * 100, 1) if rx else None
+        out["radios"].sort(key=lambda x: -(x["tx_peak_pct"] or 0))
+        return out
+
+    # ---------- distanze
+    def _positions(self, contacts=()):
+        """Posizioni note: chiave -> (lat, lon) e nome -> chiave (dallo storico e dalla rubrica)."""
+        pos, by_name, names = {}, {}, {}
+        for r in self.db._all("SELECT key, name, lat, lon FROM nodes"):
+            p = _pos(r["lat"], r["lon"])
+            if p:
+                pos[r["key"]] = p
+            if r["name"]:
+                by_name.setdefault(r["name"], r["key"])
+                names[r["key"]] = r["name"]
+        for c in contacts:
+            k = (c.get("public_key") or "").lower()
+            if not k:
+                continue
+            p = _pos(c.get("lat"), c.get("lon"))
+            if p:
+                pos[k] = p
+            if c.get("name"):
+                by_name[c["name"]] = k
+                names.setdefault(k, c["name"])
+        return pos, by_name, names
+
+    @staticmethod
+    def _resolve(prefix, keys):
+        """Chiave che inizia col prefisso, None se nessuna o se il prefisso è ambiguo."""
+        p = (prefix or "").lower()
+        if not p:
+            return None
+        hit = [k for k in keys if k.startswith(p)]
+        return hit[0] if len(hit) == 1 else None
+
+    def distances(self, now, days=7, contacts=()):
+        """Collegamenti radio con la loro lunghezza in km: nodi sentiti direttamente dal gateway,
+        vicini dei ripetitori e tratti letti nei percorsi dei pacchetti. Servono le posizioni
+        dei due capi (advert con la posizione o rubrica)."""
+        since = now - days * DAY
+        pos, by_name, names = self._positions(contacts)
+        gw = self._gateway_pos()
+        gw_key = self._gateway_key()
+        gw_name = self._gw_name()
+        keys = list(names) + [k for k in pos if k not in names]
+        links = {}
+
+        def add(a, b, kind, snr=None, n=None):
+            if not a or not b or a == b:
+                return
+            pa = gw if a == "gw" else pos.get(a)
+            pb = gw if b == "gw" else pos.get(b)
+            if not pa or not pb:
+                return
+            pair = tuple(sorted((a, b)))
+            cur = links.get(pair)
+            if cur:   # lo stesso tratto da più fonti: tiene l'SNR misurato e somma i pacchetti
+                if n:
+                    cur["packets"] = (cur["packets"] or 0) + n
+                if snr is not None and cur["snr"] is None:
+                    cur["snr"], cur["kind"] = round(snr, 1), kind
+                return
+            label = lambda k: gw_name if k == "gw" else names.get(k) or k[:8]   # noqa: E731
+            links[pair] = {"a": label(a), "b": label(b), "kind": kind, "km": round(km(*pa, *pb), 2),
+                           "snr": round(snr, 1) if snr is not None else None, "packets": n}
+
+        for r in self.db._all("SELECT key, AVG(snr) AS snr FROM node_adverts WHERE hops=0 AND ts >= ? GROUP BY key",
+                              (since,)):
+            add("gw", r["key"], "diretto", r["snr"])
+        for r in self.db._all("SELECT repeater, prefix, AVG(snr) AS snr FROM link_history WHERE ts >= ? "
+                              "GROUP BY repeater, prefix", (since,)):
+            add(by_name.get(r["repeater"]), self._resolve(r["prefix"], keys), "vicini", r["snr"])
+        for r in self.db.heard_links(since):
+            ends = []
+            for x in (r["a"], r["b"]):
+                ends.append("gw" if x == "gw" or (gw_key and x == gw_key)
+                            else x if len(x) >= 12 else self._resolve(x, keys))
+            add(ends[0], ends[1], "pacchetti", None, r["n"])
+        out = sorted(links.values(), key=lambda x: -x["km"])
+        direct = [x for x in out if x["kind"] == "diretto"]
+        return {"gateway": bool(gw), "links": out[:300], "with_pos": len(pos),
+                "longest": out[0] if out else None, "longest_direct": direct[0] if direct else None}
+
+    # ---------- dettaglio di un nodo
+    def node_detail(self, key, days=30, contacts=()):
+        """Tutto quello che il gateway sa di un nodo: segnale e salti nel tempo, advert al giorno,
+        ore del giorno in cui si sente, silenzi, chi lo ritrasmette, distanza dal gateway."""
+        key = (key or "").lower()
+        row = self.db._one("SELECT * FROM nodes WHERE key=?", (key,))
+        if not row:
+            return None
+        now = int(time.time())
+        since = now - days * DAY
+        ads = self.db._all("SELECT ts, hops, snr, rssi FROM node_adverts WHERE key=? AND ts >= ? ORDER BY ts",
+                           (key, since))
+        per_day = {d: 0 for d in _last_days(days)}
+        hours = [0] * 24
+        hops = {}
+        for a in ads:
+            d = _day(a["ts"])
+            if d in per_day:
+                per_day[d] += 1
+            hours[time.localtime(a["ts"]).tm_hour] += 1
+            if a["hops"] is not None:
+                hops[a["hops"]] = hops.get(a["hops"], 0) + 1
+        gaps = [b["ts"] - a["ts"] for a, b in zip(ads, ads[1:])]
+        silence = None
+        if gaps:
+            i = max(range(len(gaps)), key=lambda j: gaps[j])
+            silence = {"from": ads[i]["ts"], "to": ads[i + 1]["ts"], "secs": gaps[i]}
+        median = sorted(gaps)[len(gaps) // 2] if gaps else None
+        # il silenzio di adesso conta solo se è più lungo dei precedenti e di un intervallo normale tra advert
+        if ads and now - ads[-1]["ts"] > max((silence or {}).get("secs", 0), 2 * (median or 0)):
+            silence = {"from": ads[-1]["ts"], "to": None, "secs": now - ads[-1]["ts"]}
+        pos, by_name, names = self._positions(contacts)
+        keys = list(names) + [k for k in pos if k not in names]
+        gw_name = self._gw_name()
+
+        def label(x):
+            if x == "gw" or x == self._gateway_key():
+                return gw_name
+            k = x if len(x) >= 12 else self._resolve(x, keys)
+            return names.get(k) or (k[:8] if k else x)
+        # chi lo sente: i tratti dei pacchetti che partono da lui (advert) e, per un ripetitore,
+        # quelli che passano dal suo prefisso (con i prefissi corti possono essere ambigui)
+        heard = {}
+        prefixes = {key[:n] for n in (2, 4, 6)}
+        ambiguous = any(k != key and k[:2] == key[:2] for k in keys if len(k) >= 12) if row["type"] == "ripetitore" else False
+        for r in self.db.heard_links(since):
+            for me_, other in ((r["a"], r["b"]), (r["b"], r["a"])):
+                if me_ == key or (row["type"] == "ripetitore" and me_ in prefixes):
+                    name = label(other)
+                    cur = heard.setdefault(name, {"name": name, "packets": 0, "last_ts": 0, "via": "pacchetti"})
+                    cur["packets"] += r["n"]
+                    cur["last_ts"] = max(cur["last_ts"], r["last_ts"])
+        nb = []
+        for r in self.db._all("SELECT repeater, prefix, AVG(snr) AS snr, MAX(ts) AS ts, COUNT(*) AS n FROM link_history "
+                              "WHERE ts >= ? GROUP BY repeater, prefix", (since,)):
+            if row["name"] and r["repeater"] == row["name"]:
+                nb.append({"name": label(r["prefix"]), "snr": round(r["snr"], 1) if r["snr"] is not None else None,
+                           "dir": "sente", "last_ts": r["ts"]})
+            elif key.startswith((r["prefix"] or "").lower() or "-"):
+                nb.append({"name": r["repeater"], "snr": round(r["snr"], 1) if r["snr"] is not None else None,
+                           "dir": "lo sente", "last_ts": r["ts"]})
+        contact = next((c for c in contacts if (c.get("public_key") or "").lower() == key), None)
+        gw = self._gateway_pos()
+        p = _pos(row["lat"], row["lon"])
+        dist = km(*gw, *p) if gw and p else None
+        snrs = [a["snr"] for a in ads if a["snr"] is not None]
+        return {
+            "key": key, "name": row["name"], "type": row["type"], "first_seen": row["first_seen"],
+            "last_seen": row["last_seen"], "adverts": row["adverts"], "lat": row["lat"], "lon": row["lon"],
+            "dist_km": round(dist, 2) if dist is not None else None, "days": days, "generated": now,
+            "adverts_p": len(ads), "hops": row["hops"], "snr": row["snr"], "rssi": row["rssi"],
+            "snr_avg": round(_avg(snrs), 1) if snrs else None,
+            "snr_min": min(snrs) if snrs else None, "snr_max": max(snrs) if snrs else None,
+            "points": _thin([[a["ts"], a["snr"], a["rssi"], a["hops"]] for a in ads], 300),
+            "per_day": [{"day": d, "n": n} for d, n in per_day.items()], "hours": hours,
+            "hops_hist": [{"hops": h, "n": n} for h, n in sorted(hops.items())],
+            "gap_median_s": median, "silence": silence,
+            "heard": sorted(heard.values(), key=lambda x: -x["packets"])[:12], "heard_ambiguous": ambiguous,
+            "neighbours": sorted(nb, key=lambda x: -(x["snr"] if x["snr"] is not None else -99)),
+            "route": (contact or {}).get("path") or None, "in_contacts": bool(contact),
+            "favorite": bool((contact or {}).get("favorite")),
+        }
 
     # ---------- salute dei ripetitori
     HEALTH_WEIGHTS = {"avail": 35, "battery": 20, "links": 15, "noise": 10, "errors": 10, "reboots": 10}
@@ -789,6 +1106,99 @@ class NetStats:
         lines.append("\nGrafici e dettagli: pagina → Statistiche")
         return "\n".join(lines)
 
+    # ---------- riepilogo settimanale (Telegram)
+    def weekly(self, now, contacts=()):
+        """Gli ultimi 7 giorni confrontati coi 7 prima: numeri per il riepilogo settimanale."""
+        one = lambda sql, *a: (self.db._one(sql, a) or {}).get("n") or 0   # noqa: E731
+        w0, w1 = now - 7 * DAY, now - 14 * DAY
+        rx = self._rx_rows(w1)
+        any_rx = bool(rx)
+        st = self.alert_settings()
+        cur = {"active": one("SELECT COUNT(DISTINCT key) AS n FROM node_adverts WHERE ts >= ?", w0),
+               "new": one("SELECT COUNT(*) AS n FROM nodes WHERE first_seen >= ? AND seeded=0", w0),
+               "adverts": one("SELECT COUNT(*) AS n FROM node_adverts WHERE ts >= ?", w0),
+               "packets": sum(n for (h, _), n in rx.items() if h >= w0 - w0 % 3600) if any_rx else None}
+        prev = {"active": one("SELECT COUNT(DISTINCT key) AS n FROM node_adverts WHERE ts >= ? AND ts < ?", w1, w0),
+                "new": one("SELECT COUNT(*) AS n FROM nodes WHERE first_seen >= ? AND first_seen < ? AND seeded=0", w1, w0),
+                "adverts": one("SELECT COUNT(*) AS n FROM node_adverts WHERE ts >= ? AND ts < ?", w1, w0),
+                "packets": sum(n for (h, _), n in rx.items() if h < w0 - w0 % 3600) if any_rx else None}
+        new_nodes = [r["name"] or r["key"][:8] for r in self.db._all(
+            "SELECT key, name FROM nodes WHERE first_seen >= ? AND seeded=0 ORDER BY first_seen", (w0,))]
+        gone = [r["name"] or r["key"][:8] for r in self.db._all(
+            "SELECT key, name FROM nodes WHERE last_seen < ? AND last_seen >= ? ORDER BY last_seen DESC",
+            (now - st["gone_h"] * 3600, w1))]
+        return {"from": w0, "to": now, "cur": cur, "prev": prev, "new_nodes": new_nodes, "gone": gone,
+                "availability": self.availability(now), "battery": self.battery(now),
+                "channel": self.channel(now, 7), "links": self.links(now, contacts),
+                "distances": self.distances(now, 7, contacts)}
+
+    def weekly_text(self, contacts=(), now=None):
+        self._seed_if_empty(contacts)
+        now = int(now or time.time())
+        w = self.weekly(now, contacts)
+        c, p = w["cur"], w["prev"]
+        fmt_d = lambda ts: datetime.fromtimestamp(ts).strftime("%d/%m")   # noqa: E731
+        lines = [f"📅 Settimana della rete – dal {fmt_d(w['from'])} al {fmt_d(w['to'])}",
+                 "(tra parentesi il confronto con la settimana prima)"]
+
+        def delta(a, b, pct=True):
+            if a is None or b is None:
+                return ""
+            d = a - b
+            if not d:
+                return " (=)"
+            rel = f", {d / b * 100:+.0f}%" if pct and b else ""
+            return f" ({'▲' if d > 0 else '▼'} {d:+d}{rel})"
+        lines.append(f"\n📶 Nodi attivi {c['active']}{delta(c['active'], p['active'], False)} · "
+                     f"nuovi {c['new']}{delta(c['new'], p['new'], False)} · spariti {len(w['gone'])}")
+        lines.append(f"Advert {c['adverts']}{delta(c['adverts'], p['adverts'])}"
+                     + (f" · pacchetti {c['packets']}{delta(c['packets'], p['packets'])}" if c["packets"] is not None else ""))
+        if w["new_nodes"]:
+            lines.append("🆕 Nuovi: " + ", ".join(w["new_nodes"][:10]) + (f" (+{len(w['new_nodes']) - 10})" if len(w["new_nodes"]) > 10 else ""))
+        if w["gone"]:
+            lines.append(f"🔕 Zitti da più di {self.alert_settings()['gone_h']} ore: " + ", ".join(w["gone"][:10])
+                         + (f" (+{len(w['gone']) - 10})" if len(w["gone"]) > 10 else ""))
+        ch = w["channel"]
+        if ch["busy_pct"] is not None:
+            line = f"\n📻 Canale occupato in media {ch['busy_pct']:.1f}%".replace(".", ",")
+            if ch["peak"]:
+                pk = datetime.fromtimestamp(ch["peak"]["ts"])
+                line += f", ora peggiore {ch['peak']['busy_pct']:.1f}% ({WEEKDAYS_IT[pk.weekday()]} {pk:%H}:00)".replace(".", ",")
+            lines.append(line)
+        if ch["limit_pct"]:
+            top = [r for r in ch["radios"] if r["use_pct"] is not None][:3]
+            if top:
+                lines.append(f"Trasmissione nell'ora peggiore (limite {ch['limit_pct']:g}%): "
+                             + ", ".join(f"{r['name']} {r['tx_peak_pct']:.2f}%".replace(".", ",")
+                                         + (" ⚠️" if r["use_pct"] >= 80 else "") for r in top))
+        if ch["dups_pct"] is not None:
+            lines.append(f"Duplicati scartati dai ripetitori: {ch['dups_pct']:.0f}% di quello che ricevono")
+        batt = {b["name"]: b for b in w["battery"]}
+        if w["availability"]:
+            lines.append("\n📡 Ripetitori (risposte in 7 giorni · batteria)")
+        for a in w["availability"]:
+            b = batt.get(a["name"]) or {}
+            pa, pp = a["pct_7d"], a["pct_prev_7d"]
+            head = "🟢" if a["online"] else "🔴" if a["polls_30d"] else "⚪"
+            part = f"{pa:.0f}%" if pa is not None else "nessun dato"
+            if pa is not None and pp is not None and abs(pa - pp) >= 1:
+                part += f" ({'▲' if pa > pp else '▼'} {pa - pp:+.0f} punti)"
+            if b.get("volts"):
+                part += f" · 🔋 {b['volts']:.2f} V"
+                if b.get("trend") == "giù" and b.get("slope_mv_day"):
+                    part += f" ({b['slope_mv_day']:+.0f} mV/giorno)"
+            lines.append(f"{head} {a['name']}: {part}")
+        worse = [x for x in w["links"] if x["delta"] is not None and x["delta"] <= -2][:4]
+        if worse:
+            lines.append("\n⚠️ Collegamenti peggiorati")
+            lines += [f"{x['from']} → {x['to']} {x['delta']:+.1f} dB" for x in worse]
+        lg = w["distances"]["longest"]
+        if lg:
+            lines.append(f"\n📏 Collegamento più lungo: {lg['a']} ↔ {lg['b']} {lg['km']:.1f} km".replace(".", ",")
+                         + (f" (SNR {lg['snr']:.1f} dB)" if lg["snr"] is not None else ""))
+        lines.append("\nGrafici e dettagli: pagina → Statistiche")
+        return "\n".join(lines)
+
     def all(self, days=30, contacts=()):
         """Tutto per la pagina. Gira in un thread: la rubrica (che vive nella radio) va letta prima."""
         self._seed_if_empty(contacts)
@@ -803,8 +1213,14 @@ class NetStats:
         except Exception as e:
             log.exception("Punti critici della rete: %s", e)
             topo = None
-        return {"generated": now, "days": days, "summary": self.summary(now), "nodes": self.nodes(now),
+        try:
+            channel = self.channel(now, days)
+        except Exception as e:
+            log.exception("Occupazione del canale: %s", e)
+            channel = None
+        return {"generated": now, "days": days, "summary": self.summary(now), "nodes": self.nodes(now, days),
                 "trend": self.trend(now, days), "availability": avail,
-                "battery": batt, "compare": cmp_rows, "links": self.links(now, contacts),
+                "battery": batt, "compare": self.compare(now, days), "links": self.links(now, contacts),
                 "health": self.health(now, contacts, avail, batt, cmp_rows, forecasts), "topology": topo,
+                "channel": channel, "distances": self.distances(now, days, contacts),
                 "alerts": self.alert_settings()}

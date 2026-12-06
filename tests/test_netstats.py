@@ -18,7 +18,7 @@ from meshwatch.auth import Auth  # noqa: E402
 from meshwatch.core import Core  # noqa: E402
 from meshwatch.db import DB  # noqa: E402
 from meshwatch.mesh import Mesh  # noqa: E402
-from meshwatch.netstats import counter_rates, linear_slope  # noqa: E402
+from meshwatch.netstats import counter_rates, duty_limit, km, linear_slope  # noqa: E402
 from meshwatch.web import create_app  # noqa: E402
 from tests.test_chat import ALICE, GW, REP, REP2, ChatMesh  # noqa: E402
 
@@ -222,6 +222,87 @@ def test_telegram():
     check(not any("📶 Rete" in m for m in stranger.sent), "bot: chat non autorizzata respinta")
 
 
+def test_dashboard():
+    """Distanze, occupazione del canale, dettaglio del nodo, nodi attivi divisi per tipo,
+    riepilogo settimanale e periodo unico della pagina."""
+    check(abs(km(45.0, 9.0, 46.0, 9.0) - 111.2) < 0.2 and km(None, 9, 45, 9) is None, "distanza in km")
+    check(duty_limit(869.525) == (10.0, "869,4–869,65 MHz (10%)") and duty_limit(868.1)[0] == 1.0
+          and duty_limit(915.0)[0] is None and duty_limit(869.525, 0) == (None, "nessun limite (config)")
+          and duty_limit(869.525, "2.5")[0] == 2.5, "limite di trasmissione della banda (e dal config)")
+    db, mesh, core, ns = setup()
+    si = mesh.self_info()
+    mesh.self_info = lambda: {**si, "radio_freq": 869.525}
+    now = int(time.time())
+    db.set("nodes_since", now - 30 * 86400)
+    db.set_repeater("Rip-Monte", "pw")
+    # posizioni: gateway 45.05,9.05 · Rip-Monte 45.1,9.1 · Alice 45.0,9.0 (in rubrica)
+    ns.record_advert(REP, name="Rip-Monte", type="ripetitore", lat=45.1, lon=9.1, adv_ts=1, hops=0, snr=6.0, now=now - 3 * 86400)
+    ns.record_advert(REP, name="Rip-Monte", type="ripetitore", lat=45.1, lon=9.1, adv_ts=2, hops=0, snr=4.0, now=now - 3600)
+    ns.record_advert(ALICE, name="Alice", type="companion", lat=45.0, lon=9.0, adv_ts=1, hops=1, snr=2.0, now=now - 2 * 86400)
+    ns.record_advert(ALICE, name="Alice", type="companion", lat=45.0, lon=9.0, adv_ts=2, hops=2, snr=1.0, now=now - 7200)
+    # tratti nei pacchetti: Alice sentita da Rip-Monte (prefisso b2), Rip-Monte sentito dal gateway
+    ns.record_path({"route_type": 0, "payload_type": 4, "path": "b2", "path_hash_size": 1, "adv_key": ALICE}, now - 7200)
+    ns.flush()
+    nodes = {n["name"]: n for n in ns.nodes(now, 30)}
+    check(6 < nodes["Rip-Monte"]["dist_km"] < 7.5 and nodes["Alice"]["adverts_p"] == 2, "nodi: distanza dal gateway e advert nel periodo")
+    d = ns.distances(now, 7, mesh.contacts())
+    pairs = {(x["a"], x["b"]): x for x in d["links"]}
+    direct = pairs.get(("Casa", "Rip-Monte")) or pairs.get(("Rip-Monte", "Casa"))
+    check(d["gateway"] and direct and direct["kind"] == "diretto" and direct["snr"] == 5.0, "distanze: collegamento diretto con l'SNR medio")
+    alice = pairs.get(("Alice", "Rip-Monte")) or pairs.get(("Rip-Monte", "Alice"))
+    check(alice and alice["kind"] == "pacchetti" and alice["packets"] == 1 and 13 < alice["km"] < 14.5,
+          "distanze: tratto letto nel percorso di un pacchetto")
+    check(d["longest"]["km"] == max(x["km"] for x in d["links"]) and d["longest_direct"]["kind"] == "diretto", "distanze: il più lungo")
+    # canale: il gateway trasmette 36 s e riceve 180 s ogni ora (1% e 5%)
+    for i in range(25):
+        db._exec("INSERT INTO gateway_stats (ts, uptime, tx_air, rx_air) VALUES (?,?,?,?)",
+                 (now - (24 - i) * 3600, 1000 + i * 3600, i * 36, i * 180))
+    for i in range(25):   # Rip-Monte: 720 s all'ora nell'ultima ora (20%), 36 s nelle altre
+        air = i * 36 + (684 if i == 24 else 0)
+        db._exec("INSERT INTO repeater_status (ts, name, ok, uptime, nb_recv, airtime, rx_airtime, flood_dups, direct_dups) "
+                 "VALUES (?,?,?,?,?,?,?,?,?)", (now - (24 - i) * 3600, "Rip-Monte", 1, 1000 + i * 3600, i * 100, air, i * 10, i * 20, 0))
+    ch = ns.channel(now, 7)
+    check(ch["limit_pct"] == 10.0 and ch["busy_pct"] == 6.0 and ch["tx_pct"] == 1.0 and ch["busy_24h"] == 6.0,
+          f"canale: occupato al 6%, il gateway trasmette l'1% ({ch['busy_pct']}, {ch['tx_pct']})")
+    check(len(ch["points"]) == 24 and ch["peak"]["busy_pct"] == 6.0, "canale: punti ora per ora e ora peggiore")
+    rep = next(r for r in ch["radios"] if r["name"] == "Rip-Monte")
+    check(ch["radios"][0]["name"] == "Rip-Monte" and rep["tx_peak_pct"] == 20.0 and rep["use_pct"] == 200,
+          "canale: ripetitore oltre il limite nell'ora peggiore (200% del limite)")
+    check(ch["dups_pct"] == 20.0, "canale: duplicati scartati in % del ricevuto")
+    # dettaglio di un nodo
+    det = ns.node_detail(ALICE, 30, mesh.contacts())
+    check(det and det["adverts_p"] == 2 and len(det["per_day"]) == 30 and sum(det["hours"]) == 2
+          and det["hops_hist"] == [{"hops": 1, "n": 1}, {"hops": 2, "n": 1}], "nodo: advert al giorno, ore, salti")
+    check(det["snr_avg"] == 1.5 and len(det["points"]) == 2 and 6.5 < det["dist_km"] < 7 and det["in_contacts"],
+          "nodo: segnale, distanza, in rubrica")
+    check(any(h["name"] == "Rip-Monte" and h["packets"] == 1 for h in det["heard"]), "nodo: chi lo ritrasmette")
+    check(det["silence"]["secs"] >= 2 * 86400 - 7200 - 5, "nodo: silenzio più lungo")
+    rep_det = ns.node_detail(REP, 30, mesh.contacts())
+    check(any(h["name"] == "Alice" for h in rep_det["heard"]), "ripetitore: i nodi che ritrasmette (dal suo prefisso)")
+    check(ns.node_detail("ff" * 32) is None, "nodo sconosciuto")
+    # nodi attivi al giorno divisi in nuovi, ripetitori e altri
+    ns.record_advert(NEW, name="Nuovo", type="companion", adv_ts=1, now=now - 60)
+    t = ns.trend(now, 7)
+    today = t["days"][-1]
+    check(today["nodes"] == 3 and today["new"] == 1 and today["reps"] == 1 and today["others"] == 1,
+          f"andamento: nodi di oggi divisi per tipo {today}")
+    # API
+    c = TestClient(create_app(core, Auth(db), {"mode": "lan"}))
+    c.post("/api/setup", json={"username": "admin1", "password": "segreto1"})
+    j = c.get("/api/stats?days=30").json()
+    check(j["days"] == 30 and j["channel"]["limit_pct"] == 10.0 and j["distances"]["links"]
+          and "adverts_p" in j["nodes"][0] and "reps" in j["trend"]["days"][0], "API: canale, distanze e periodo unico")
+    r = c.get(f"/api/stats/node/{ALICE}?days=7")
+    check(r.status_code == 200 and r.json()["name"] == "Alice" and len(r.json()["per_day"]) == 7, "API: dettaglio del nodo")
+    check(c.get("/api/stats/node/zzzz").status_code == 400 and c.get(f"/api/stats/node/{'ff' * 32}").status_code == 404,
+          "API: chiave non valida o nodo sconosciuto")
+    # riepilogo settimanale
+    w = ns.weekly_text(mesh.contacts(), now)
+    check("Settimana della rete" in w and "Nodi attivi 3" in w and "Canale occupato in media 6,0%" in w
+          and "Rip-Monte 20,00% ⚠️" in w and "Collegamento più lungo: Alice ↔ Rip-Monte 13,6 km" in w and "Nuovi: Rip-Monte, Alice, Nuovo" in w,
+          "riepilogo settimanale")
+
+
 if __name__ == "__main__":
     test_collect()
     test_rx_event()
@@ -229,4 +310,5 @@ if __name__ == "__main__":
     test_calcs()
     test_api()
     test_telegram()
+    test_dashboard()
     print("Tutti i test superati.")

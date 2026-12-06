@@ -40,6 +40,7 @@ POLICY = {
     ("GET", "/api/coverage"): "viewer",
     ("POST", "/api/network/neighbours"): "admin",
     ("GET", "/api/stats"): "viewer",
+    ("GET", "/api/stats/node/{key}"): "viewer",
     ("GET", "/api/alerts/nodes"): "admin",
     ("GET", "/api/alerts/charts"): "admin",
     ("PUT", "/api/alerts/charts"): "admin",

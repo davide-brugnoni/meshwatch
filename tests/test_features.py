@@ -748,7 +748,8 @@ def test_bot_images():
     bot.send_report = fake_send
     bot.app = type("A", (), {"bot": None})()
     r = c.get("/api/telegram/report").json()
-    check(r == {"telegram": True, "enabled": True, "time": "08:05"}, f"pagina: riepilogo dal config {r}")
+    check(r == {"telegram": True, "enabled": True, "time": "08:05", "weekly": False, "weekly_day": 0, "weekly_time": "09:00"},
+          f"pagina: riepilogo dal config {r}")
     r = c.put("/api/telegram/report", json={"enabled": False, "time": "20:15"}).json()
     check(not r["enabled"] and r["time"] == "20:15" and bot.report_time() == "", "pagina: riepilogo spento, orario ricordato")
     r = c.put("/api/telegram/report", json={"enabled": True, "time": "7.30"}).json()
@@ -757,8 +758,33 @@ def test_bot_images():
           and c.put("/api/telegram/report", json={"enabled": True, "time": "x"}).status_code == 422, "pagina: orario non valido")
     check(v.get("/api/telegram/report").status_code == 403, "pagina: solo admin")
     check(c.post("/api/telegram/report/send").json()["ok"] and sorted(sent) == [1, 2], "pagina: invia il riepilogo ora")
+    # riepilogo settimanale della rete: impostazioni, invio nel giorno scelto, "Invia ora"
+    weekly = []
+
+    async def fake_weekly(ch):
+        weekly.append(ch.id)
+    bot.send_weekly = fake_weekly
+    r = c.put("/api/telegram/report", json={"enabled": True, "time": "7.30", "weekly": True, "weekly_day": 4,
+                                            "weekly_time": "18.00"}).json()
+    check(r["weekly"] and r["weekly_day"] == 4 and r["weekly_time"] == "18:00", "pagina: settimanale il venerdì alle 18:00")
+    check(c.put("/api/telegram/report", json={"enabled": True, "time": "7:30", "weekly_day": 7}).status_code == 422,
+          "pagina: giorno della settimana non valido")
+    sent.clear()
+    check(not run(bot.weekly_tick(datetime(2026, 5, 7, 18, 5))), "settimanale: giovedì non parte")   # 7/5/2026 è giovedì
+    run(bot.weekly_tick(datetime(2026, 5, 8, 18, 5)))
+    run(bot.weekly_tick(datetime(2026, 5, 8, 18, 20)))
+    check(sorted(weekly) == [1, 2] and not sent, "settimanale: il venerdì, una volta sola, a tutte le chat")
+    check(not run(bot.weekly_tick(datetime(2026, 5, 8, 19, 0))), "settimanale: fuori dalla mezz'ora non parte")
+    weekly.clear()
+    check(c.post("/api/telegram/report/send?kind=week").json()["ok"] and sorted(weekly) == [1, 2] and not sent,
+          "pagina: invia il settimanale ora")
+    check(c.post("/api/telegram/report/send?kind=boh").status_code == 400, "pagina: tipo di riepilogo non valido")
+    del bot.send_weekly
+    run(bot.weekly_cmd(FakeUpdate(chat), Ctx()))
+    check(any("Settimana della rete" in x for x in chat.sent[-3:]) and "venerdì alle 18:00" in chat.sent[-1], "/settimana")
     acts = [x["action"] for x in c.get("/api/audit").json()]
-    check("riepilogo automatico" in acts and "riepilogo inviato su Telegram" in acts, "riepilogo nel registro attività")
+    check("riepilogo automatico" in acts and "riepilogo inviato su Telegram" in acts and "riepilogo settimanale" in acts,
+          "riepilogo nel registro attività")
     core.reporters.clear()
     check(c.put("/api/telegram/report", json={"enabled": True, "time": "21:00"}).status_code == 400
           and not c.get("/api/telegram/report").json()["telegram"], "pagina: senza Telegram non si accende")

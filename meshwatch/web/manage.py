@@ -26,6 +26,9 @@ from .models import (
 )
 
 
+WEEKDAYS = ["lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica"]
+
+
 def register(app, c):
     """Rotte di quest'area. c: contesto comune creato da create_app (vedi common.Ctx)."""
     core, db, tiles, updater, current_user, audit, admin = c.core, c.db, c.tiles, c.updater, c.current_user, c.audit, c.admin
@@ -278,15 +281,25 @@ def register(app, c):
             core.db.set("tg_report_prev", when)
             core.set_report_time("")
         audit(u, "riepilogo automatico", f"ogni giorno alle {when}" if body.enabled else "disattivato")
+        if body.weekly is not None or body.weekly_day is not None or body.weekly_time:
+            wt = parse_hhmm(body.weekly_time) if body.weekly_time else None
+            if body.weekly_time and not wt:
+                raise HTTPException(400, "orario non valido")
+            if body.weekly and not core.reporters:
+                raise HTTPException(400, "Telegram non è configurato")
+            w = core.set_weekly(body.weekly, body.weekly_day, wt)
+            audit(u, "riepilogo settimanale", f"{WEEKDAYS[w['weekly_day']]} alle {w['weekly_time']}" if w["weekly"] else "disattivato")
         return core.report_settings()
 
     @app.post("/api/telegram/report/send")
-    async def report_send(u=Depends(admin)):
+    async def report_send(kind: str = "day", u=Depends(admin)):
         if not core.reporters:
             raise HTTPException(400, "Telegram non è configurato")
+        if kind not in ("day", "week"):
+            raise HTTPException(400, "tipo di riepilogo non valido")
         for send in core.reporters:
-            await send()
-        audit(u, "riepilogo inviato su Telegram")
+            await send(kind)
+        audit(u, "riepilogo settimanale inviato su Telegram" if kind == "week" else "riepilogo inviato su Telegram")
         return {"ok": True}
 
     @app.post("/api/maintenance/purge")

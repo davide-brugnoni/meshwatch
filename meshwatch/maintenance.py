@@ -34,7 +34,7 @@ KIND_LABEL = {"completo": "completo (dati e configurazione)", "configurazione": 
 SETTINGS_FORMAT = "meshwatch-impostazioni"
 SETTINGS_VERSION = 1
 # impostazioni che sono stato del programma, non scelte: non vanno nel backup della configurazione
-STATE_KEYS = {"seeded", "session_secret", "backup_error_day", "tg_live", "tg_report_last", "tg_report_prev",
+STATE_KEYS = {"seeded", "session_secret", "backup_error_day", "tg_live", "tg_report_last", "tg_report_prev", "tg_weekly_last",
               "tg_keyboard_chats", "nodes_since", "update_notified", "update_rollback_notified",
               "fw_notified_gw", "gw_fw_model", "interval_min", "paused",
               "solar_cache", "ab_clean_last_ts", "ab_clean_last_n", "ab_clean_day"}

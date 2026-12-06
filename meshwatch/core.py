@@ -159,7 +159,25 @@ class Core:
     def report_settings(self):
         t = self.report_time()
         return {"telegram": bool(self.reporters), "enabled": bool(t),
-                "time": t or self.db.get("tg_report_prev") or "21:00"}
+                "time": t or self.db.get("tg_report_prev") or "21:00", **self.weekly_settings()}
+
+    # ---------- riepilogo settimanale della rete su Telegram
+    def weekly_settings(self):
+        try:
+            day = int(self.db.get("tg_weekly_day", 0) or 0)
+        except ValueError:
+            day = 0
+        return {"weekly": self.db.get("tg_weekly", "0") == "1", "weekly_day": day if 0 <= day <= 6 else 0,
+                "weekly_time": parse_hhmm(self.db.get("tg_weekly_time") or "") or "09:00"}
+
+    def set_weekly(self, enabled=None, day=None, when=None):
+        if day is not None:
+            self.db.set("tg_weekly_day", int(day))
+        if when:
+            self.db.set("tg_weekly_time", when)
+        if enabled is not None:
+            self.db.set("tg_weekly", "1" if enabled else "0")
+        return self.weekly_settings()
 
     # ---------- avvisi
     async def notify(self, text, actions=None):

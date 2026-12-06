@@ -205,7 +205,7 @@ def main():
         a.wait_for_function("document.getElementById('stats-scroll').scrollTop === 0 && document.querySelector('#st-nav a.on').hash === '#stg-over'")
         check(True, "statistiche: navigazione tra le parti")
         a.hover("#st-trend svg.st-svg .hit >> nth=-1")
-        check(a.is_visible("#st-tip"), "statistiche: tooltip sui grafici")
+        check(a.is_visible("#st-tip"), "statistiche: tooltip sui grafici" + "".join("\n     " + e for e in a.errors))
         a.click("#st-nfilter [data-f=new]")
         a.click("#st-compare th:has-text('Rumore')")
         check("rumore" in a.locator("#st-compare th.sorted").inner_text().lower() and a.locator("#st-nfilter .on").get_attribute("data-f") == "new",

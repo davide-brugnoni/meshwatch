@@ -52,6 +52,17 @@ def register(app, c):
         contacts = core.mesh.contacts() if core.mesh.connected else []
         return await asyncio.to_thread(core.netstats.all, days, contacts)
 
+    @app.get("/api/stats/node/{key}")
+    async def stats_node(key: str, days: int = 30, u=Depends(viewer)):
+        key = key.strip().lower()
+        if not (12 <= len(key) <= 64) or any(ch not in "0123456789abcdef" for ch in key):
+            raise HTTPException(400, "chiave non valida")
+        contacts = core.mesh.contacts() if core.mesh.connected else []
+        r = await asyncio.to_thread(core.netstats.node_detail, key, max(1, min(days, 90)), contacts)
+        if not r:
+            raise HTTPException(404, "nodo non trovato nello storico")
+        return r
+
     @app.get("/api/alerts/nodes")
     async def node_alerts_info(u=Depends(admin)):
         return core.netstats.alert_settings()
