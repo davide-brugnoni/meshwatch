@@ -7,7 +7,10 @@ export const el = (tag, props = {}, ...kids) => { const e = document.createEleme
 // stato condiviso: lo cambia solo questo modulo (con i setter), gli altri lo leggono sempre aggiornato
 export let me = null, state = null, adm = null, live = false;
 export const setMe = v => { me = v; };
-export const setState = v => { state = v; };
+// i dispositivi aggiunti prima del tema attuale hanno i colori di allora: si mostrano con quelli nuovi
+const OLD_COLORS = { '#2fb38a': '#30d158', '#ff7a45': '#ff9f0a', '#5aa9ff': '#64d2ff', '#e8c547': '#ffd60a', '#c77dff': '#bf5af2', '#ff5c8a': '#ff375f' };
+export const tint = c => OLD_COLORS[(c || '').toLowerCase()] || c;
+export const setState = v => { if (v && v.trackers) v.trackers.forEach(t => { t.color = tint(t.color); }); state = v; };
 export const setAdm = v => { adm = v; };
 export const setLiveFlag = v => { live = v; };
 // funzioni dei moduli "sopra", impostate da main.js
@@ -26,7 +29,7 @@ export function fmtTs(ts) { return ts ? `${fmtDT(ts)} · ${fmtAgo(ts)}` : 'mai';
 export function fmtUp(s) { if (!s) return '—'; const d = Math.floor(s / 86400); return `${d}g ${Math.floor((s % 86400) / 3600)}h`; }
 export const mapsUrl = (lat, lon) => `https://www.google.com/maps?q=${lat.toFixed(6)},${lon.toFixed(6)}`;
 export const dot = cls => el('span', { className: 'dot ' + (cls || ''), ariaHidden: 'true' });
-export const swatch = c => { const s = el('span', { className: 'swatch', ariaHidden: 'true' }); s.style.background = c; return s; };
+export const swatch = c => { const s = el('span', { className: 'swatch', ariaHidden: 'true' }); s.style.background = tint(c); return s; };
 
 // ---------- notifiche in basso: le conferme spariscono da sole, gli errori restano finché non si chiudono
 const MAX_TOASTS = 3;

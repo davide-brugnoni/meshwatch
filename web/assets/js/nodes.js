@@ -8,17 +8,17 @@ import { map, isPhone, lastMarkers, drawRoutes, redrawTracks, refreshLegend, rou
 // letture, all'ora o in % del tempo. Dopo un riavvio del nodo ripartono da zero: quel tratto si salta.
 const sum = (...v) => v.some(x => x == null) ? null : v.reduce((a, b) => a + b, 0);
 export const METRICS = {
-  bat: { label: 'Batteria', unit: 'V', dec: 2, get: h => h.bat_mv ? h.bat_mv / 1000 : null, pad: 0.05, color: '#2fb38a' },
-  noise: { label: 'Rumore', unit: 'dBm', dec: 0, get: h => h.noise, pad: 1, color: '#e8c547' },
-  snr: { label: 'SNR', unit: 'dB', dec: 1, get: h => h.snr, pad: 0.5, color: '#5aa9ff' },
-  rssi: { label: 'RSSI', unit: 'dBm', dec: 0, get: h => h.rssi, pad: 1, color: '#c77dff' },
-  rx: { label: 'Ricevuti', unit: '/h', dec: 0, rate: 'h', get: h => h.nb_recv, pad: 1, color: '#2f80ed' },
-  tx: { label: 'Inviati', unit: '/h', dec: 0, rate: 'h', get: h => h.nb_sent, pad: 1, color: '#ff7a45' },
-  flood: { label: 'Inviati flood', unit: '/h', dec: 0, rate: 'h', get: h => h.sent_flood, pad: 1, color: '#f2994a' },
-  dups: { label: 'Duplicati', unit: '/h', dec: 0, rate: 'h', get: h => sum(h.flood_dups, h.direct_dups), pad: 1, color: '#d6409f' },
-  air: { label: 'Airtime TX', unit: '%', dec: 2, rate: '%', get: h => h.airtime ?? h.tx_air, pad: 0.05, color: '#e5484d' },
-  rxair: { label: 'Airtime RX', unit: '%', dec: 2, rate: '%', get: h => h.rx_airtime ?? h.rx_air, pad: 0.05, color: '#00a3bf' },
-  errs: { label: 'Errori Rx', unit: '/h', dec: 1, rate: 'h', get: h => h.recv_errors, pad: 0.5, color: '#8d6e63' },
+  bat: { label: 'Batteria', unit: 'V', dec: 2, get: h => h.bat_mv ? h.bat_mv / 1000 : null, pad: 0.05, color: '#30d158' },
+  noise: { label: 'Rumore', unit: 'dBm', dec: 0, get: h => h.noise, pad: 1, color: '#ffd60a' },
+  snr: { label: 'SNR', unit: 'dB', dec: 1, get: h => h.snr, pad: 0.5, color: '#64d2ff' },
+  rssi: { label: 'RSSI', unit: 'dBm', dec: 0, get: h => h.rssi, pad: 1, color: '#bf5af2' },
+  rx: { label: 'Ricevuti', unit: '/h', dec: 0, rate: 'h', get: h => h.nb_recv, pad: 1, color: '#0a84ff' },
+  tx: { label: 'Inviati', unit: '/h', dec: 0, rate: 'h', get: h => h.nb_sent, pad: 1, color: '#ff9f0a' },
+  flood: { label: 'Inviati flood', unit: '/h', dec: 0, rate: 'h', get: h => h.sent_flood, pad: 1, color: '#ffb340' },
+  dups: { label: 'Duplicati', unit: '/h', dec: 0, rate: 'h', get: h => sum(h.flood_dups, h.direct_dups), pad: 1, color: '#ff375f' },
+  air: { label: 'Airtime TX', unit: '%', dec: 2, rate: '%', get: h => h.airtime ?? h.tx_air, pad: 0.05, color: '#ff453a' },
+  rxair: { label: 'Airtime RX', unit: '%', dec: 2, rate: '%', get: h => h.rx_airtime ?? h.rx_air, pad: 0.05, color: '#40c8e0' },
+  errs: { label: 'Errori Rx', unit: '/h', dec: 1, rate: 'h', get: h => h.recv_errors, pad: 0.5, color: '#ac8e68' },
 };
 function metricPoints(history, m) {
   if (!m.rate) return history.map(h => [h.ts, m.get(h)]).filter(p => p[1] != null);
@@ -45,6 +45,17 @@ export function metricTabs(history, scope = 'rep', onChange = render) {
     b.onclick = () => { metricPick[scope] = k; try { localStorage.setItem('metricPick', JSON.stringify(metricPick)); } catch (e) { } onChange(); };
     return b;
   }));
+}
+// lo stesso, come menu a tendina: nella colonna stretta della mappa 11 pulsanti sono troppi
+export function metricSelect(history, scope = 'rep', onChange = render) {
+  const keys = metricsFor(history);
+  if (!keys.length) return null;
+  if (!keys.includes(metricPick[scope])) metricPick[scope] = keys[0];
+  const sel = el('select', { className: 'metric-pick' }, ...keys.map(k => el('option', { value: k, textContent: METRICS[k].label })));
+  sel.value = metricPick[scope];
+  sel.setAttribute('aria-label', 'Grafico da mostrare');
+  sel.onchange = () => { metricPick[scope] = sel.value; try { localStorage.setItem('metricPick', JSON.stringify(metricPick)); } catch (e) { } onChange(); };
+  return sel;
 }
 export function metricChart(history, scope = 'rep') {
   const m = METRICS[metricPick[scope]] || METRICS.bat;
@@ -83,7 +94,7 @@ export function spark(pts, color, pad, label) {
   if (vmax - vmin < pad * 2) { vmin -= pad; vmax += pad; }
   const d = pts.map(([t, v], i) => `${i ? 'L' : 'M'}${((t - t0) / (t1 - t0 || 1) * 298 + 1).toFixed(1)},${(32 - (v - vmin) / (vmax - vmin) * 30).toFixed(1)}`).join('');
   const path = document.createElementNS(ns, 'path');
-  path.setAttribute('d', d); path.setAttribute('fill', 'none'); path.setAttribute('stroke', color || '#2fb38a'); path.setAttribute('stroke-width', '1.6');
+  path.setAttribute('d', d); path.setAttribute('fill', 'none'); path.setAttribute('stroke', color || '#30d158'); path.setAttribute('stroke-width', '1.6');
   path.setAttribute('vector-effect', 'non-scaling-stroke');
   const title = document.createElementNS(ns, 'title'); title.textContent = label;
   svg.append(title, path); return svg;
@@ -110,7 +121,7 @@ export function sensorBlock(t) {
       return b;
     }));
     const chart = pts.length < 2 ? el('p', { className: 'muted', style: 'margin:6px 0 0;font-size:12.5px', textContent: `${name(cur)}: pochi dati nel periodo` })
-      : el('div', {}, spark(pts, '#e8c547', cur.dec ? Math.pow(10, -cur.dec) * 5 : 1, name(cur)),
+      : el('div', {}, spark(pts, '#ffd60a', cur.dec ? Math.pow(10, -cur.dec) * 5 : 1, name(cur)),
         el('div', { className: 'spark-range' }, el('span', { textContent: `min ${fmtSensor(cur, Math.min(...vals))}` }),
           el('span', { textContent: `max ${fmtSensor(cur, Math.max(...vals))}` })));
     box.replaceChildren(
@@ -202,7 +213,14 @@ function togglePause(t, btn) {
 }
 
 const rangeLabel = () => { const o = $('range').selectedOptions[0], t = o ? o.textContent : ''; return /giorn/.test(t) ? `negli ultimi ${t}` : `nelle ultime ${t}`; };
-let fitDone = false;
+let fitDone = false, lastAll = [];
+// la prima volta che si vedono i dispositivi la mappa si inquadra sulle loro tracce
+function fitTracks() {
+  if (fitDone || !lastAll.length) return;
+  lastAll.length > 1 ? map.fitBounds(lastAll, { padding: [40, 40], maxZoom: 16 }) : map.setView(lastAll[0], 15);
+  fitDone = true;
+}
+hooks.fitTracks = fitTracks;
 export const resetFit = () => { fitDone = false; };
 export function render() {
   const s = state;
@@ -235,31 +253,58 @@ export function render() {
   const all = redrawTracks(s.trackers);
   drawRoutes(s.range && s.range.until ? [] : s.trackers);
   refreshLegend();
-  if (!fitDone && all.length) { all.length > 1 ? map.fitBounds(all, { padding: [40, 40], maxZoom: 16 }) : map.setView(all[0], 15); fitDone = true; }
+  lastAll = all;
+  if (mapMode === 'trk') fitTracks();   // con la rete sullo schermo vale l'inquadratura della rete
   // ripetitori
   const box = $('reps'); box.replaceChildren();
   if (!s.repeaters.length) box.append(me && me.role === 'admin'
     ? emptyState('Nessun ripetitore monitorato. Aggiungine uno per vedere batteria, segnale e traffico.', 'Aggiungi un ripetitore', () => hooks.editRepeater(null))
     : emptyState('Nessun ripetitore monitorato.'));
-  s.repeaters.forEach(r => {
-    const item = el('div', { className: 'rep' },
-      el('div', { className: 'rep-head' },
-        el('span', { className: 'rep-name' }, dot(r.last_ok ? 'ok' : r.last_poll ? 'ko' : ''), r.name),
-        el('span', { className: 'muted', textContent: r.status ? fmtTs(r.status.ts) : 'nessun dato' })));
-    if (r.status) {
-      const st = r.status;
-      item.append(el('div', { className: 'grid mono' },
-        cell('Batteria', st.bat_mv ? (st.bat_mv / 1000).toFixed(2) + ' V' : '—'), cell('Uptime', fmtUp(st.uptime)),
-        cell('Rumore', (st.noise ?? '—') + ' dBm'), cell('SNR', st.snr != null ? (+st.snr).toFixed(1) + ' dB' : '—'),
-        cell('RSSI', (st.rssi ?? '—') + ' dBm'), ...packetCells(st)));
-      const tabs = metricTabs(r.history, 'rep');
-      if (tabs) item.append(tabs, metricChart(r.history, 'rep'));
-    }
-    box.append(item);
-  });
+  s.repeaters.forEach(r => box.append(repCard(r)));
+  // riepilogo nel titolo: serve con più nodi o quando qualcosa non va (con uno solo che sta bene lo dice già la sua scheda)
+  const down = s.repeaters.filter(r => !r.last_ok && r.last_poll).length, nr = s.repeaters.length;
+  $('reps-sum').replaceChildren(down ? el('span', { className: 'bad', textContent: nr === 1 ? 'non risponde' : `${down} su ${nr} non rispond${down === 1 ? 'e' : 'ono'}` })
+    : nr > 1 ? el('span', { className: 'good', textContent: `tutti e ${nr} rispondono` }) : '');
+  const late = s.trackers.filter(t => ['ko', 'warn'].includes(trackerStatus(t).cls)).length, nt = s.trackers.length;
+  $('trk-sum').replaceChildren(late ? el('span', { className: 'bad', textContent: nt === 1 ? 'in ritardo' : `${late} su ${nt} in ritardo` })
+    : nt > 1 ? el('span', { className: 'good', textContent: `${nt} aggiornati` }) : '');
 
-  $('contacts').textContent = s.contacts.length ? s.contacts.map(c => `${c.name} (${c.type})`).join(' · ') : 'nessuno: compaiono quando il gateway sente i loro advert';
+  $('contacts-n').textContent = s.contacts.length ? String(s.contacts.length) : '';
+  $('contacts').replaceChildren(...(s.contacts.length ? s.contacts.map(c => el('span', { className: 'ctc-chip', title: c.type }, c.name, el('small', { textContent: c.type })))
+    : [el('span', { className: 'muted', textContent: 'nessuno: compaiono quando il gateway sente i loro advert' })]));
   fillTermNodes();
+}
+
+// scheda del ripetitore: prima i quattro valori che dicono se sta bene, poi il grafico,
+// i contatori del traffico in una parte richiudibile (aperta o chiusa resta com'era)
+let repMore = false;
+try { repMore = localStorage.getItem('repMore') === '1'; } catch (e) { }
+function repCard(r) {
+  const st = r.status, ok = !!r.last_ok;
+  const item = el('div', { className: 'rep' },
+    el('div', { className: 'rep-head' },
+      el('span', { className: 'rep-name' }, dot(ok ? 'ok' : r.last_poll ? 'ko' : ''), r.name),
+      el('span', { className: 'muted', title: st ? fmtTs(st.ts) : '', textContent: st ? fmtAgo(st.ts) : 'nessun dato' })));
+  if (!ok && r.last_poll) item.append(el('p', { className: 'rep-warn', textContent: 'Non ha risposto all\'ultima richiesta' + (st ? ': i valori sono dell\'ultima risposta.' : '.') }));
+  if (!st) return item;
+  const kv = (label, value, unit) => el('div', { title: `${label}: ${value}${unit ? ' ' + unit : ''}` }, el('span', { textContent: label }),
+    el('span', { className: 'v' }, el('b', { textContent: value }), unit ? el('small', { textContent: ' ' + unit }) : ''));
+  item.append(el('div', { className: 'rep-kv' },
+    kv('Batteria', st.bat_mv ? (st.bat_mv / 1000).toFixed(2) : '—', st.bat_mv ? 'V' : ''),
+    kv('SNR', st.snr != null ? (+st.snr).toFixed(1) : '—', st.snr != null ? 'dB' : ''),
+    kv('Rumore', st.noise ?? '—', st.noise != null ? 'dBm' : ''),
+    kv('Acceso da', fmtUp(st.uptime))));
+  const pick = metricSelect(r.history, 'rep');
+  if (pick) item.append(el('div', { className: 'rep-chart' }, el('div', { className: 'rep-chart-h' }, el('span', { textContent: 'Grafico' }), pick), metricChart(r.history, 'rep')));
+  const sum = el('summary', { textContent: 'Traffico e contatori' });
+  const more = el('details', { className: 'rep-more' }, sum,
+    el('div', { className: 'grid mono' }, cell('RSSI', (st.rssi ?? '—') + ' dBm'), ...packetCells(st)));
+  more.open = repMore;
+  // si ricorda subito al clic (anche Invio e spazio): l'evento "toggle" arriva dopo, e se nel frattempo
+  // la colonna si ridisegna la scheda nuova nascerebbe chiusa
+  sum.onclick = () => { repMore = !more.open; try { localStorage.setItem('repMore', repMore ? '1' : '0'); } catch (e) { } };
+  item.append(more);
+  return item;
 }
 
 // cancella la traccia (di un dispositivo o di tutti): dalla mappa sparisce tutto.

@@ -142,36 +142,53 @@ def main():
         check(not g.errors, "ospite: nessun errore JavaScript" + "".join("\n     " + e for e in g.errors))
 
         # admin su computer: tutti i livelli della mappa
-        a = page({"width": 1280, "height": 800}, login=True, storage={"covLayer": "1", "routeLayer": "1"})
+        a = page({"width": 1280, "height": 800}, login=True, storage={"covLayer": "1", "routeLayer": "1", "mapMode": "trk"})
         a.wait_for_selector("#radio.live", timeout=5000)
         check(True, "tempo reale collegato (· in diretta)")
         txt = a.inner_text("#trackers")
         check("via Rip-Monte → Rip-Valle" in txt and "Temperatura" in txt, "scheda del dispositivo: percorso e sensori")
-        a.wait_for_function("document.querySelectorAll('.leaflet-overlay-pane path').length > 3")
-        check(a.locator(".cov-legend").count() == 1 and a.locator(".leaflet-marker-pane .node-ic").count() == 0,
-              "dispositivi: copertura e percorsi, senza i nodi della rete")
+        mw = "document.getElementById('map')._mw"
+        lines = f"(k => {mw}[k].getLayers().filter(l => l instanceof L.Polyline).length)"   # sul canvas: si contano i livelli
+        a.wait_for_function(f"{mw}.trackLayer.getLayers().length > 3 && {lines}('routeLayer') >= 1")
+        check(a.locator(".cov-legend").count() == 1 and a.locator(".leaflet-marker-pane .node-ic").count() == 0
+              and a.locator(".leaflet-overlay-pane canvas").count() >= 1,
+              "dispositivi: tracce, copertura e percorsi sul canvas, senza i nodi della rete")
         a.click("#map-mode [data-mode=net]")
         a.wait_for_selector(".leaflet-marker-pane .node-ic")
+        a.wait_for_function("!document.querySelector('#net-show [data-k=nb]').disabled")
         check(a.locator(".leaflet-marker-pane .node-ic").count() >= 3 and a.locator(".cov-legend").count() == 0
-              and a.is_hidden(".pb-ctl") and a.locator(".leaflet-overlay-pane path").count() >= 2,
-              "rete: nodi e collegamenti, senza tracce, copertura e riproduzione")
+              and a.is_hidden(".pb-ctl") and a.evaluate(f"{lines}('netLayer')") == 0,
+              "rete: parte con i soli nodi, senza tracce, copertura e riproduzione")
+        a.click("#net-show [data-k=nb]")
+        check(a.evaluate(f"{lines}('netLayer')") == 1 and a.get_attribute("#net-show [data-k=nb]", "aria-pressed") == "true",
+              "rete: Vicini mostra chi sente chi")
+        a.click("#net-show [data-k=path]")
+        check(a.evaluate(f"{lines}('netLayer')") == 4 and "1" in a.inner_text("#net-show [data-k=nb] small")
+              and a.is_disabled("#net-show [data-k=heard]"), "rete: Percorsi si aggiungono; Traffico spento se non c'è")
+        a.click("#net-show [data-k=nb]"); a.click("#net-show [data-k=path]")
+        check(a.evaluate(f"{lines}('netLayer')") == 0, "rete: e si tolgono")
         a.reload()
         a.wait_for_selector(".leaflet-marker-pane .node-ic")
-        check(a.evaluate("document.body.classList.contains('map-net')"), "rete: la scelta resta dopo il ricaricamento")
+        check(a.evaluate("document.body.classList.contains('map-net')") and a.evaluate(f"{lines}('netLayer')") == 0,
+              "rete: la scelta resta dopo il ricaricamento, di nuovo con i soli nodi")
         a.click("#map-mode [data-mode=trk]")
-        a.wait_for_function("document.querySelectorAll('.leaflet-overlay-pane path').length > 3")
+        a.wait_for_function(f"{mw}.trackLayer.getLayers().length > 3")
         check(a.locator(".cov-legend").count() == 1 and a.locator(".leaflet-marker-pane .node-ic").count() == 0,
               "dispositivi: tornano tracce, percorsi e copertura")
         blend = a.evaluate("getComputedStyle(document.querySelector('.leaflet-tile') || document.body).mixBlendMode")
         check(blend in ("normal", None), "mappa: tessere senza somma dei colori dove si sovrappongono (righe chiare)")
         a.click("#trackers .sensors .metric-tabs button")
+        check("batteria" in a.inner_text("#reps .rep-kv").lower() and a.is_hidden("#reps .rep-more .grid"),
+              "ripetitore: valori principali in vista, contatori chiusi")
+        a.click("#reps .rep-more summary")
         reps = a.inner_text("#reps").lower()   # le etichette sono in maiuscolo da CSS
         check("tx flood/dir." in reps and "duplicati fl./dir." in reps and "errori rx" in reps,
               "ripetitore: traffico flood/diretto, duplicati ed errori")
-        a.click("#reps .metric-tabs button:has-text('Ricevuti')")
+        a.select_option("#reps .metric-pick", "rx")
         check("media 29" in a.inner_text("#reps .spark-range"), "ripetitore: grafico dei pacchetti ricevuti all'ora")
-        a.click("#reps .metric-tabs button:has-text('Airtime TX')")
+        a.select_option("#reps .metric-pick", "air")
         check("media 1.00%" in a.inner_text("#reps .spark-range"), "ripetitore: grafico dell'airtime in %")
+        check(a.is_visible("#reps .rep-more .grid"), "ripetitore: dopo il ridisegno i contatori restano aperti")
         a.click("#tab-chat")
         a.click(".conv")
         a.wait_for_selector(".msg.in")
@@ -181,6 +198,12 @@ def main():
         a.wait_for_selector("#st-trend svg.st-svg")
         check("Nodo-1" in a.inner_text("#st-nodes") and "Rip-Monte" in a.inner_text("#st-avail")
               and a.locator("#st-compare tbody tr").count() >= 2, "statistiche: nodi, disponibilità e confronto (ripetitore e gateway)")
+        check(a.locator("#st-attn .st-attn-i, #st-attn .st-allok").count() >= 1, "statistiche: riquadro Da controllare")
+        a.click("#st-nav a[href='#stg-reps']")
+        a.wait_for_function("document.querySelector('#st-nav a.on').hash === '#stg-reps'")
+        a.click("#st-nav a[href='#stg-over']")
+        a.wait_for_function("document.getElementById('stats-scroll').scrollTop === 0 && document.querySelector('#st-nav a.on').hash === '#stg-over'")
+        check(True, "statistiche: navigazione tra le parti")
         a.hover("#st-trend svg.st-svg .hit >> nth=-1")
         check(a.is_visible("#st-tip"), "statistiche: tooltip sui grafici")
         a.click("#st-nfilter [data-f=new]")
@@ -260,6 +283,14 @@ def main():
                 ph.wait_for_selector("#st-kpi b")
                 over = ph.evaluate("document.getElementById('stats-scroll').scrollWidth > window.innerWidth + 1")
                 check(not over, "telefono: le statistiche non scorrono di lato")
+        # telefono, rete: parte con i soli nodi; i pulsanti dei collegamenti stanno nello schermo e non coprono i controlli
+        ph.wait_for_selector("#net-show button")
+        fits = ph.evaluate("""() => { const r = document.getElementById('net-show').getBoundingClientRect();
+          const hit = s => [...document.querySelectorAll(s)].some(e => { const q = e.getBoundingClientRect();
+            return q.width && !(q.right <= r.left || q.left >= r.right || q.bottom <= r.top || q.top >= r.bottom); });
+          return r.left >= 0 && r.right <= innerWidth && !hit('.leaflet-top .leaflet-control') && !hit('#map-mode'); }""")
+        check(fits and ph.is_hidden("#map-summary"), "telefono: rete con i soli nodi, pulsanti dei collegamenti nello schermo")
+        ph.click("#map-mode [data-mode=trk]")
         check(ph.is_visible("#map-summary") and not ph.errors, "telefono: schede senza errori" + "".join("\n     " + e for e in ph.errors))
         cut = ph.evaluate("[...document.querySelectorAll('#map-summary button')].some(b => b.getBoundingClientRect().right > innerWidth)")
         check(not cut, "telefono: i riquadri dei dispositivi non escono dallo schermo")

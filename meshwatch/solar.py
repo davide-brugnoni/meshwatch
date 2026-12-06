@@ -210,11 +210,26 @@ class Solar:
                            for d in future]
             out["error"] = "pochi giorni di storico della batteria"
             return out
-        v = last["bat_mv"]
+        # Si parte dall'ultima sera misurata: la regola è imparata da sera a sera, e di giorno l'ultima
+        # lettura è gonfiata dalla carica del pannello (partendo da lì la previsione era più ottimista
+        # di giorno che di notte). Senza una sera recente si parte dall'ultima lettura.
+        evenings = [d for d in ordered if daily[d][0] is not None and d <= today]
+        base = evenings[-1] if evenings else None
+        if base and (date.fromisoformat(today) - date.fromisoformat(base)).days <= 3:
+            v = daily[base][0]
+            gap = date.fromisoformat(base) + timedelta(days=1)
+            while gap.isoformat() < today:   # sere mancanti tra quella misurata e oggi: col sole già noto
+                w = weather.get(gap.isoformat())
+                v += a + b * (w["irr_kwh"] if w else 0)
+                gap += timedelta(days=1)
+        else:
+            base, v = None, last["bat_mv"]
         lows = []
         for d in future:
             w = weather[d]
-            if d == today:
+            if d == today and base == today:
+                pass   # la sera di oggi è già misurata
+            elif d == today and base is None:
                 # oggi: resta la parte di giornata non ancora passata
                 left = max(0.0, 1 - (now - datetime.now().replace(hour=0, minute=0, second=0).timestamp()) / DAY)
                 v = v + (a + b * w["irr_kwh"]) * left

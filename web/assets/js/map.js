@@ -35,17 +35,22 @@ const BASES = {
 let baseName = 'OpenStreetMap';
 try { if (BASES[localStorage.getItem('baseLayer')]) baseName = localStorage.getItem('baseLayer'); } catch (e) { }
 BASES[baseName].addTo(map);
+// linee e punti su canvas: un solo disegno invece di centinaia di elementi SVG (più leggero sul telefono);
+// la tolleranza allarga la zona che si può toccare attorno alle linee sottili
+const canvas = L.canvas({ padding: .5, tolerance: matchMedia('(pointer: coarse)').matches ? 10 : 4 });
 export const trackLayer = L.layerGroup().addTo(map);
 export const netLayer = L.layerGroup();     // mappa della rete MeshCore (solo con login)
 export const routeLayer = L.layerGroup();   // percorso dell'ultima risposta (solo con login)
 export const covLayer = L.layerGroup();     // copertura (solo con login)
 export const layersCtl = L.control.layers(BASES, {}).addTo(map);
+// i test del browser contano linee e punti da qui: sul canvas non sono elementi della pagina
+map.getContainer()._mw = { map, trackLayer, netLayer, routeLayer, covLayer };
 map.on('baselayerchange', e => { try { localStorage.setItem('baseLayer', e.name); } catch (err) { } });
 // livelli facoltativi: la scelta resta nel browser
 const SAVED = [[covLayer, 'covLayer'], [routeLayer, 'routeLayer']];
 map.on('overlayadd', e => {
   const s = SAVED.find(x => x[0] === e.layer); if (s) try { localStorage.setItem(s[1], '1'); } catch (err) { }
-  if (e.layer === netLayer) loadNetwork();
+  if (e.layer === netLayer) loadNetwork(true);
   if (e.layer === covLayer) { covLegend.setPosition(isPhone() ? 'topleft' : 'bottomleft').addTo(map); loadCoverage(); }
   refreshLegend();
 });
@@ -60,20 +65,23 @@ map.on('overlayremove', e => {
 export let mapMode = 'trk';
 let netFitted = false;
 export function setMapMode(mode) {
-  if (!me || me.role === 'guest') mode = 'trk';
+  const guest = !me || me.role === 'guest';
+  if (guest) mode = 'trk';
   [routeLayer, covLayer, netLayer].forEach(l => { layersCtl.removeLayer(l); map.removeLayer(l); });
   covLegend.remove();
   mapMode = mode;
   document.body.classList.toggle('map-net', mode === 'net');
   document.querySelectorAll('#map-mode button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
-  try { localStorage.setItem('mapMode', mode); } catch (e) { }
+  if (!guest) try { localStorage.setItem('mapMode', mode); } catch (e) { }   // l'ospite non sceglie: non si ricorda niente
   const saved = (k, def) => { try { const v = localStorage.getItem(k); return v == null ? def : v === '1'; } catch (e) { return def; } };
   if (mode === 'net') {
     map.removeLayer(trackLayer);
     netLayer.addTo(map);
-    loadNetwork();
+    if (netData) drawNetwork();
+    loadNetwork(true);
   } else {
     trackLayer.addTo(map);
+    if (hooks.fitTracks) hooks.fitTracks();
     if (me && me.role !== 'guest') {   // i livelli dei dispositivi dal menu dei livelli (overlayadd li carica)
       layersCtl.addOverlay(routeLayer, 'Percorsi'); if (saved('routeLayer', true)) routeLayer.addTo(map);
       layersCtl.addOverlay(covLayer, 'Copertura'); if (saved('covLayer', false)) covLayer.addTo(map);
@@ -135,7 +143,7 @@ export function drawRoutes(trackers) {
     pts.push([p.lat, p.lon]);
     if (pts.length < 2) return;
     const missing = r.nodes.filter(n => n.lat == null).length;
-    L.polyline(pts, { color: t.color, weight: 2, opacity: .9, dashArray: '2 7', lineCap: 'round' })
+    L.polyline(pts, { renderer: canvas, color: t.color, weight: 2, opacity: .9, dashArray: '2 7', lineCap: 'round' })
       .bindPopup(() => el('div', {}, el('strong', { textContent: `Percorso di ${t.label}` }), el('br'),
         [r.gateway ? r.gateway.name : 'gateway', ...r.nodes.map(routeName), t.label].join(' → '), el('br'),
         `${hopsText(r.hops)} · ${fmtTs(r.ts)}`, missing ? el('br') : null,
@@ -169,30 +177,43 @@ let lastTrackers = [];
 let showLast = true;
 export const setShowLast = on => { showLast = on; };
 // cut: durante la riproduzione si disegna solo fino a quell'istante, con il dispositivo nel punto interpolato
+// firma delle tracce: se non è cambiato niente (aggiornamenti in tempo reale di altro) non si ridisegna,
+// così i popup aperti restano aperti e il telefono non rifà il lavoro
+let drawnSig = null, drawnAll = [];
+const tracksSig = trackers => JSON.stringify([showLast, trackers.map(t => [t.id, t.color, t.label, t.track.length, t.track.length ? t.track.at(-1).ts : 0,
+  t.track.length ? t.track[0].ts : 0, t.last_position ? t.last_position.ts : 0])]);
 export function drawTracks(trackers, cut = null) {
   lastTrackers = trackers;
+  const sig = cut == null ? tracksSig(trackers) : null;
+  if (sig && sig === drawnSig) {
+    $('map-empty').hidden = drawnAll.length > 0 || emptyClosed === emptyKey();
+    return drawnAll;
+  }
+  drawnSig = sig;
   trackLayer.clearLayers();
   const all = [];
   trackers.forEach(t => {
     let list = t.track.length ? t.track : (showLast && t.last_position ? [t.last_position] : []);
     if (cut != null) list = list.filter(q => q.ts <= cut);
     const pts = list.map(q => [q.lat, q.lon]); all.push(...pts);
-    if (pts.length > 1) L.polyline(pts, { color: t.color, weight: 3, opacity: .85, interactive: false }).addTo(trackLayer);
+    if (pts.length > 1) L.polyline(pts, { renderer: canvas, color: t.color, weight: 3, opacity: .85, interactive: false }).addTo(trackLayer);
     list.forEach((q, i) => {
       const last = cut == null && i === list.length - 1;
-      const m = L.circleMarker([q.lat, q.lon], { radius: last ? 8 : 4, color: t.color, fillColor: last ? '#fff' : t.color, fillOpacity: last ? .9 : .5, weight: last ? 3 : 1 })
+      const m = L.circleMarker([q.lat, q.lon], { renderer: canvas, radius: last ? 8 : 4, color: t.color, fillColor: last ? '#fff' : t.color, fillOpacity: last ? .9 : .5, weight: last ? 3 : 1 })
         .bindPopup(() => pointPopup(t, q, list[i - 1]))
         .addTo(trackLayer);
       if (last) lastMarkers[t.id] = m;
     });
     if (cut != null) {
       const head = headAt(t.track, cut);
-      if (head) L.circleMarker(head, { radius: 9, color: t.color, fillColor: '#fff', fillOpacity: .95, weight: 3, interactive: false }).addTo(trackLayer);
+      if (head) L.circleMarker(head, { renderer: canvas, radius: 9, color: t.color, fillColor: '#fff', fillOpacity: .95, weight: 3, interactive: false }).addTo(trackLayer);
     }
   });
   $('map-empty').hidden = cut != null || all.length > 0 || emptyClosed === emptyKey();
+  if (cut == null) drawnAll = all;
   return all;
 }
+export const forgetTracks = () => { drawnSig = null; };
 // l'avviso chiuso resta chiuso finché non cambia (altro periodo)
 let emptyClosed = null;
 const emptyKey = () => $('map-empty-text').textContent + $('map-empty').dataset.range;
@@ -223,7 +244,7 @@ function pbOpen() {
   $('pb-play').focus();
 }
 function pbClose() {
-  pbPlay(false); pb.on = false;
+  pbPlay(false); pb.on = false; drawnSig = null;
   $('pb').hidden = true; document.body.classList.remove('pb-on');
   drawTracks(lastTrackers);
 }
@@ -267,14 +288,49 @@ export function redrawTracks(trackers) {
 }
 
 // ---------- mappa della rete: nodi con posizione e collegamenti tra vicini
-export const snrColor = v => v == null ? '#8a918f' : v >= 5 ? '#3ccf8e' : v >= 0 ? '#e8c547' : '#ff7a45';
-const PATH_COLOR = '#9b7fe6';
-const HEARD_COLOR = '#2f7de1';
+export const snrColor = v => v == null ? '#8e8e93' : v >= 5 ? '#30d158' : v >= 0 ? '#ffd60a' : '#ff9f0a';
+const PATH_COLOR = '#bf5af2';
+const HEARD_COLOR = '#0a84ff';
 let netHidden = [];   // ripetitori dei percorsi senza posizione: i loro tratti non si possono disegnare
 const NODE_CLS = { 'ripetitore': 'rep', 'companion': 'cmp', 'room server': 'room' };
-export async function loadNetwork() {
+// Si parte con i soli nodi: i collegamenti (vicini, traffico sentito, percorsi della rubrica) si accendono
+// dai pulsanti sopra la mappa, quando servono. A ogni apertura della pagina si riparte dai nodi.
+const netShow = { nb: false, heard: false, path: false };
+const KIND = { neighbour: 'nb', direct: 'nb', heard: 'heard', path: 'path' };
+let netData = null, netSig = null, netAt = 0, netBusy = false;
+// force: cambio di modalità o pulsante; altrimenti (aggiornamenti in tempo reale) al massimo ogni 30 secondi,
+// e si ridisegna solo se la rete è cambiata
+export async function loadNetwork(force = false) {
   if (!me || me.role === 'guest' || !map.hasLayer(netLayer)) return;
-  let n; try { n = await api('/api/network'); } catch (e) { return; }
+  if (netData && !force && Date.now() - netAt < 30000) return;
+  if (netBusy) return;
+  netBusy = true;
+  let n; try { n = await api('/api/network'); } catch (e) { return; } finally { netBusy = false; }
+  netAt = Date.now();
+  const sig = JSON.stringify(n, (k, v) => k === 'secs_ago' ? undefined : v);
+  netData = n;
+  if (sig === netSig && netLayer.getLayers().length) return;
+  netSig = sig;
+  drawNetwork();
+}
+function netButtons() {
+  const n = netData, cnt = { nb: 0, heard: 0, path: 0 };
+  if (n) n.links.forEach(l => { const k = KIND[l.kind]; if (k) cnt[k]++; });
+  document.querySelectorAll('#net-show button').forEach(b => {
+    const k = b.dataset.k;
+    b.setAttribute('aria-pressed', String(netShow[k]));
+    b.disabled = !cnt[k];
+    b.querySelector('small').textContent = n ? String(cnt[k]) : '';
+    b.title = b.title.replace(/ \(nessuno.*\)$/, '') + (n && !cnt[k] ? ' (nessuno conosciuto)' : '');
+  });
+}
+document.querySelectorAll('#net-show button').forEach(b => {
+  b.onclick = () => { netShow[b.dataset.k] = !netShow[b.dataset.k]; drawNetwork(); };
+});
+function drawNetwork() {
+  const n = netData;
+  netButtons();
+  if (!n || !map.hasLayer(netLayer)) return;
   netLayer.clearLayers();
   const routesText = l => {
     const r = l.routes || [];
@@ -284,12 +340,12 @@ export async function loadNetwork() {
   };
   // prima i percorsi della rubrica (sotto), poi i tratti sentiti, i diretti e i vicini con SNR (sopra)
   const order = { path: 0, heard: 1, direct: 2, neighbour: 3 };
-  [...n.links].sort((a, b) => order[a.kind] - order[b.kind]).forEach(l => {
+  n.links.filter(l => netShow[KIND[l.kind]]).sort((a, b) => order[a.kind] - order[b.kind]).forEach(l => {
     const direct = l.kind === 'direct', path = l.kind === 'path', heard = l.kind === 'heard';
     const uses = (l.routes || []).length;
     const style = heard ? { color: HEARD_COLOR, weight: Math.min(6, 1.5 + Math.log10(1 + l.heard) * 1.5), opacity: .8, dashArray: null }
       : path ? { color: PATH_COLOR, weight: Math.min(6, 2 + Math.log2(1 + uses)), opacity: .75, dashArray: l.ambiguous ? '2 6' : '8 6' }
-        : direct ? { color: '#8a918f', weight: 2, opacity: .85, dashArray: '5 6' }
+        : direct ? { color: '#8e8e93', weight: 2, opacity: .85, dashArray: '5 6' }
           : { color: snrColor(l.snr), weight: 3, opacity: .85, dashArray: null };
     const lines = [direct ? 'sentito direttamente dal gateway'
       : heard ? 'sentiti tra loro: tratto letto nei pacchetti ricevuti'
@@ -298,7 +354,7 @@ export async function loadNetwork() {
     if (l.heard) lines.push(`${l.heard} pacchett${l.heard === 1 ? 'o' : 'i'} in 7 giorni · l'ultimo ${fmtAgo(l.heard_ts)}`);
     if (heard && l.ambiguous) lines.push('ripetitore riconosciuto dal prefisso: potrebbe essere un altro');
     if (routesText(l)) lines.push(routesText(l));
-    L.polyline([l.from, l.to], style)
+    L.polyline([l.from, l.to], { ...style, renderer: canvas })
       .bindPopup(() => el('div', {}, el('strong', { textContent: `${l.a} ↔ ${l.b}` }), ...lines.flatMap(t => [el('br'), t])))
       .addTo(netLayer);
   });
@@ -307,7 +363,7 @@ export async function loadNetwork() {
   // la prima volta inquadra la rete: gateway e nodi con posizione
   const pts = n.nodes.map(c => [c.lat, c.lon]).concat(n.gateway ? [[n.gateway.lat, n.gateway.lon]] : []);
   if (!netFitted && pts.length > 1) { map.fitBounds(pts, { padding: [40, 40], maxZoom: 13 }); netFitted = true; }
-  const icon = cls => L.divIcon({ className: 'node-ic ' + cls, html: '<span></span>', iconSize: [18, 18] });
+  const icon = cls => L.divIcon({ className: 'node-ic ' + cls, html: '<span></span>', iconSize: [22, 22] });
   n.nodes.forEach(c => {
     L.marker([c.lat, c.lon], { icon: icon(NODE_CLS[c.type] || 'oth'), title: c.name, alt: c.name })
       .bindPopup(() => el('div', {}, el('strong', { textContent: c.name }), el('br'), `${c.type} · ${hopsText(c.hops)}${c.in_contacts === false ? ' · non in rubrica' : ''}`, el('br'),
@@ -322,7 +378,7 @@ export async function loadNetwork() {
 // ---------- mappa della copertura: dove il dispositivo risponde e dove no (solo con login)
 let covDays = 30;
 try { covDays = +localStorage.getItem('covDays') || 30; } catch (e) { }
-const covColor = r => r >= .8 ? '#3ccf8e' : r >= .5 ? '#e8c547' : r > 0 ? '#ff7a45' : '#e5484d';
+const covColor = r => r >= .8 ? '#30d158' : r >= .5 ? '#ffd60a' : r > 0 ? '#ff9f0a' : '#ff453a';
 const covLegend = L.control({ position: 'bottomleft' });
 covLegend.onAdd = () => {
   const d = L.DomUtil.create('div', 'net-legend cov-legend');
@@ -340,7 +396,7 @@ export async function loadCoverage() {
   covLayer.clearLayers();
   cv.cells.forEach(c => {
     const n = c.ok + c.fail, r = c.ok / n;
-    L.rectangle(c.bounds, { color: covColor(r), weight: 1, opacity: .7, fillColor: covColor(r), fillOpacity: Math.min(.65, .25 + n * .04) })
+    L.rectangle(c.bounds, { renderer: canvas, color: covColor(r), weight: 1, opacity: .7, fillColor: covColor(r), fillOpacity: Math.min(.65, .25 + n * .04) })
       .bindPopup(() => el('div', {}, el('strong', { textContent: `Risposte ${c.ok} su ${n} (${Math.round(r * 100)}%)` }), el('br'),
         c.hops != null ? `salti medi ${c.hops}` : 'nessuna risposta qui', el('br'), `ultima richiesta ${fmtTs(c.last)}`))
       .addTo(covLayer);
@@ -384,14 +440,15 @@ export function refreshLegend() {
     parts.push(el('div', { className: 'lg' }, el('i', { className: 'pt last' }), 'ultima posizione'),
       el('div', { className: 'lg' }, el('i', { className: 'pt' }), 'posizioni precedenti (tocca per i dettagli)'));
   }
-  if (map.hasLayer(routeLayer)) parts.push(lgLine('#c9cfcc', 'percorso dell\'ultima risposta (via ripetitori)', true));
+  if (map.hasLayer(routeLayer)) parts.push(lgLine('#d1d1d6', 'percorso dell\'ultima risposta (via ripetitori)', true));
   if (map.hasLayer(netLayer)) {
     parts.push(el('b', { textContent: 'Rete MeshCore' }),
-      lgIcon('gw', 'gateway'), lgIcon('rep', 'ripetitore'), lgIcon('cmp', 'companion'), lgIcon('room', 'room server'), lgIcon('oth', 'altro'),
-      lgLine('#3ccf8e', 'vicini tra ripetitori, SNR ≥ 5 dB'), lgLine('#e8c547', 'SNR 0–5 dB'), lgLine('#ff7a45', 'SNR < 0 dB'),
-      lgLine('#8a918f', 'sentito direttamente dal gateway', true),
-      lgLine(HEARD_COLOR, 'sentiti tra loro nei pacchetti (più spesso = più traffico)'),
-      lgLine(PATH_COLOR, 'percorso salvato in rubrica', true));
+      lgIcon('gw', 'gateway'), lgIcon('rep', 'ripetitore'), lgIcon('cmp', 'companion'), lgIcon('room', 'room server'), lgIcon('oth', 'altro'));
+    if (netShow.nb) parts.push(lgLine('#30d158', 'vicini tra ripetitori, SNR ≥ 5 dB'), lgLine('#ffd60a', 'SNR 0–5 dB'), lgLine('#ff9f0a', 'SNR < 0 dB'),
+      lgLine('#8e8e93', 'sentito direttamente dal gateway', true));
+    if (netShow.heard) parts.push(lgLine(HEARD_COLOR, 'sentiti tra loro nei pacchetti (più spesso = più traffico)'));
+    if (netShow.path) parts.push(lgLine(PATH_COLOR, 'percorso salvato in rubrica', true));
+    if (!netShow.nb && !netShow.heard && !netShow.path) parts.push(el('div', { className: 'lg muted', textContent: 'Collegamenti e traffico dai pulsanti Vicini, Traffico e Percorsi, in alto.' }));
     if (netHidden.length) parts.push(el('div', { className: 'lg muted', textContent: `non disegnati (senza posizione o sconosciuti): ${netHidden.slice(0, 5).join(', ')}${netHidden.length > 5 ? ` e altri ${netHidden.length - 5}` : ''}` }));
   }
   if (map.hasLayer(covLayer)) parts.push(el('b', { textContent: 'Copertura' }), el('div', { className: 'lg muted', textContent: 'colori e periodo nel riquadro in basso a sinistra' }));

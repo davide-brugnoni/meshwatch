@@ -30,7 +30,10 @@
 
 <main>
   <div id="mapwrap"><div id="map" role="application" aria-label="Mappa dei dispositivi"></div>
-    <div id="map-mode" role="group" aria-label="Cosa mostra la mappa"><button data-mode="trk" aria-pressed="true">Dispositivi</button><button data-mode="net" aria-pressed="false">Rete</button></div><div id="map-summary"></div>
+    <div id="map-mode" role="group" aria-label="Cosa mostra la mappa"><button data-mode="trk" aria-pressed="true">Dispositivi</button><button data-mode="net" aria-pressed="false">Rete</button></div>
+    <div id="net-show" role="group" aria-label="Collegamenti da mostrare sulla mappa della rete">
+      <button data-k="nb" aria-pressed="false" title="Chi sente chi: vicini dei ripetitori e nodi sentiti direttamente dal gateway"><i></i>Vicini <small></small></button><button data-k="heard" aria-pressed="false" title="Tratti letti nei pacchetti ricevuti: più spessi dove passa più traffico"><i></i>Traffico <small></small></button><button data-k="path" aria-pressed="false" title="Percorsi salvati nella rubrica del gateway"><i></i>Percorsi <small></small></button>
+    </div><div id="map-summary"></div>
     <div id="map-empty" role="status" hidden><p id="map-empty-text">Nessuna posizione nel periodo scelto.</p><button id="map-empty-btn" class="small">Allarga</button><button id="map-empty-x" class="small x" aria-label="Chiudi l'avviso">×</button></div>
     <div id="pb" hidden role="group" aria-label="Riproduzione della traccia">
       <button id="pb-play" class="small" aria-label="Riproduci">▶</button>
@@ -42,12 +45,12 @@
   </div>
   <aside>
     <section class="card">
-      <h2>Dispositivi</h2>
+      <h2>Dispositivi <span class="h-sum" id="trk-sum"></span></h2>
       <div id="trackers"></div>
     </section>
 
     <section class="card">
-      <h2>Ripetitori</h2>
+      <h2>Ripetitori <span class="h-sum" id="reps-sum"></span></h2>
       <div id="reps"></div>
       <div class="row admin-only">
         <button id="btn-reps">Aggiorna ora</button>
@@ -73,8 +76,8 @@
     </section>
 
     <section class="card guest-hide">
-      <h2>Contatti visti dal gateway</h2>
-      <p class="mono" id="contacts" style="margin:0"></p>
+      <h2>Contatti visti dal gateway <span class="h-sum" id="contacts-n"></span></h2>
+      <div class="ctc-chips" id="contacts"></div>
     </section>
   </aside>
 </main>
@@ -112,10 +115,16 @@
     </select></label>
     <span class="muted" id="st-updated" aria-live="polite"></span>
     <button id="st-reload" class="small">Aggiorna</button>
+    <nav id="st-nav" aria-label="Parti delle statistiche">
+      <a href="#stg-over" class="on">Panoramica</a><a href="#stg-nodes">Nodi</a><a href="#stg-reps">Ripetitori</a><a href="#stg-net">Rete</a>
+    </nav>
   </div>
-  <p class="note" id="st-since"></p>
+  <div class="st-group" id="stg-over">
+  <section class="card" id="st-attn-card">
+    <h2>Da controllare</h2>
+    <div id="st-attn"></div>
+  </section>
   <div class="st-kpi" id="st-kpi"><p class="muted">Caricamento…</p></div>
-
   <div class="st-grid">
   <section class="card wide">
     <h2>Andamento della rete</h2>
@@ -123,7 +132,12 @@
     <details class="help"><summary>Come si legge</summary><p>Nodi attivi: quanti nodi diversi hanno mandato almeno un advert quel giorno. Pacchetti: tutto quello che la radio del gateway ha sentito, anche i messaggi non per noi (serve un firmware companion che li inoltra: 1.7 o più recente).
       La mappa di calore mostra in quali giorni e ore la rete è più trafficata (media dei pacchetti all'ora nel periodo scelto).</p></details>
   </section>
+  </div>
+  </div>
 
+  <div class="st-group" id="stg-nodes">
+  <h2 class="st-gh">Nodi <small class="muted" id="st-since"></small></h2>
+  <div class="st-grid">
   <section class="card wide">
     <h2>Nodi sentiti</h2>
     <div class="st-rank" id="st-rank"></div>
@@ -138,46 +152,53 @@
     <details class="help"><summary>Come funziona</summary><p>Ogni advert sentito dal gateway aggiorna lo storico: prima e ultima volta, quanti advert, salti e segnale (SNR e RSSI sono quelli dell'ultimo tratto, verso il gateway). Nuovi: comparsi negli ultimi 7 giorni. Spariti: non si sentono da più delle ore impostate in Gestione → Telegram → Avvisi nodi.
       I contatti già in rubrica al primo avvio entrano nello storico senza contare come nuovi.</p></details>
   </section>
+  </div>
+  </div>
 
-  <section class="card wide">
-    <h2>Disponibilità dei ripetitori</h2>
-    <div id="st-avail"></div>
-    <details class="help"><summary>Come si legge</summary><p>Percentuale di giri dei ripetitori in cui il ripetitore ha risposto alla richiesta di stato. I quadretti sono gli ultimi 30 giorni (uno al giorno) e la striscia sotto le ultime 48 ore (una tacca all'ora): verde sempre raggiungibile, giallo qualche risposta persa, arancione metà o più perse, rosso mai, grigio nessuna richiesta.</p></details>
-  </section>
-
+  <div class="st-group" id="stg-reps">
+  <h2 class="st-gh">Ripetitori</h2>
+  <div class="st-grid">
   <section class="card wide">
     <h2>Salute dei ripetitori</h2>
     <div id="st-health"></div>
     <details class="help"><summary>Come si calcola</summary><p>Un voto da 0 a 100 che mette insieme: risposte negli ultimi 7 giorni (peso 35), batteria e sua previsione, anche col meteo per i ripetitori solari (20), segnale con cui il ripetitore sente i vicini (15), rumore di fondo (10), errori di ricezione e coda di trasmissione (10), riavvii negli ultimi 7 giorni (10). Le parti senza dati non contano. Sopra 80 va bene, da 60 a 80 c'è qualcosa da guardare, sotto 60 è da controllare. Un ripetitore che adesso non risponde non supera 30.
       Molti riavvii su un ripetitore solare o con la batteria bassa fanno pensare a cali di tensione; rumore alto a un'interferenza vicina.</p></details>
   </section>
-
   <section class="card wide">
-    <h2>Punti critici della rete</h2>
-    <div id="st-topo"></div>
-    <details class="help"><summary>Come funziona</summary><p>Con i collegamenti che MeshWatch conosce (vicini dei ripetitori configurati, nodi sentiti direttamente dal gateway, percorsi salvati nella rubrica e quelli dei dispositivi seguiti) si cerca quali ripetitori, se si spengono, lasciano altri nodi senza strada verso il gateway. Sono i posti dove conviene un ripetitore in più o una batteria più grande.
-      Il calcolo vede solo i collegamenti noti: se due ripetitori si sentono ma nessuno dei due è configurato qui, quel collegamento manca e il risultato è prudente. Configurare più ripetitori in Gestione → Rete lo rende più preciso. Con i prefissi da un byte due ripetitori possono avere lo stesso inizio di chiave: sono elencati qui sotto, perché rendono i percorsi ambigui.</p></details>
+    <h2>Disponibilità dei ripetitori</h2>
+    <div id="st-avail"></div>
+    <details class="help"><summary>Come si legge</summary><p>Percentuale di giri dei ripetitori in cui il ripetitore ha risposto alla richiesta di stato. I quadretti sono gli ultimi 30 giorni (uno al giorno) e la striscia sotto le ultime 48 ore (una tacca all'ora): verde sempre raggiungibile, giallo qualche risposta persa, arancione metà o più perse, rosso mai, grigio nessuna richiesta.</p></details>
   </section>
-
   <section class="card wide">
-    <h2>Confronto tra ripetitori (24 ore)</h2>
-    <div class="st-table-wrap" id="st-compare"></div>
-    <details class="help"><summary>Come si legge</summary><p>Valori medi delle ultime 24 ore. Il valore peggiore di ogni colonna è segnato con ▲: rumore alto, SNR o RSSI bassi, molti duplicati o errori, airtime alto (il ripetitore è carico) o coda di trasmissione piena. Clic sull'intestazione per ordinare.</p></details>
-  </section>
-
-  <section class="card">
     <h2>Batteria dei ripetitori</h2>
     <div id="st-batt"></div>
     <details class="help"><summary>Come funziona</summary><p>Dalla tensione degli ultimi 7 giorni si calcola quanto scende (o sale) al giorno e quando arriverà alla soglia (<span class="mono">repeater_low_battery_v</span> del config, 3,4 V se non c'è). È una stima: le batterie al litio scendono più in fretta verso la fine.
       Se la tensione sale e scende di almeno 0,1 V ogni giorno il ripetitore ha probabilmente un pannello solare: il bilancio giornaliero dice se di giorno ricarica più di quanto consuma di notte.
       Per i ripetitori solari, con la previsione attiva (Gestione → Rete → Ripetitori solari e meteo), MeshWatch impara quanto si ricarica la batteria per ogni kWh/m² di sole e, con l'irraggiamento previsto da Open-Meteo, stima la tensione dei prossimi giorni (linea tratteggiata).</p></details>
   </section>
+  <section class="card wide">
+    <h2>Confronto tra ripetitori (24 ore)</h2>
+    <div class="st-table-wrap" id="st-compare"></div>
+    <details class="help"><summary>Come si legge</summary><p>Valori medi delle ultime 24 ore. Il valore peggiore di ogni colonna è segnato con ▲: rumore alto, SNR o RSSI bassi, molti duplicati o errori, airtime alto (il ripetitore è carico) o coda di trasmissione piena. Clic sull'intestazione per ordinare.</p></details>
+  </section>
+  </div>
+  </div>
 
+  <div class="st-group" id="stg-net">
+  <h2 class="st-gh">Rete e collegamenti</h2>
+  <div class="st-grid">
+  <section class="card">
+    <h2>Punti critici della rete</h2>
+    <div id="st-topo"></div>
+    <details class="help"><summary>Come funziona</summary><p>Con i collegamenti che MeshWatch conosce (vicini dei ripetitori configurati, nodi sentiti direttamente dal gateway, percorsi salvati nella rubrica e quelli dei dispositivi seguiti) si cerca quali ripetitori, se si spengono, lasciano altri nodi senza strada verso il gateway. Sono i posti dove conviene un ripetitore in più o una batteria più grande.
+      Il calcolo vede solo i collegamenti noti: se due ripetitori si sentono ma nessuno dei due è configurato qui, quel collegamento manca e il risultato è prudente. Configurare più ripetitori in Gestione → Rete lo rende più preciso. Con i prefissi da un byte due ripetitori possono avere lo stesso inizio di chiave: sono elencati qui sotto, perché rendono i percorsi ambigui.</p></details>
+  </section>
   <section class="card">
     <h2>Qualità dei collegamenti</h2>
     <div id="st-links"></div>
     <details class="help"><summary>Come funziona</summary><p>SNR con cui ogni ripetitore sente i suoi vicini (letto ogni 6 ore) e con cui il gateway sente direttamente i nodi (a ogni advert). In alto i collegamenti peggiorati di più rispetto alla settimana prima: un calo costante può voler dire antenna, cavo o connettore da controllare; un calo improvviso, un ostacolo nuovo o il meteo.</p></details>
   </section>
+  </div>
   </div>
 </div></div>
 
