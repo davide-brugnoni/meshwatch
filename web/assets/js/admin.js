@@ -653,7 +653,7 @@ $('add-rep').onclick = () => repForm(null);
 $('add-user').onclick = () => userForm(null);
 
 // ---------- rubrica del gateway
-let ctc = null, ctcAll = false;
+let ctc = null, ctcAll = false, pendAll = false;
 export async function loadContacts() {
   try { ctc = await api('/api/contacts'); }
   catch (e) { if (e.message !== 'login') $('ctc-list').replaceChildren(el('p', { className: 'muted', textContent: 'Rubrica non disponibile: ' + e.message })); return; }
@@ -696,14 +696,24 @@ function renderContacts() {
     more.onclick = () => { ctcAll = !ctcAll; renderContacts(); if (!ctcAll) box.scrollIntoView({ block: 'nearest' }); };
     box.append(more);
   }
-  const pend = ctc.pending || [];
-  $('ctc-pending-box').hidden = !pend.length;
-  $('ctc-pending').replaceChildren(...pend.map(c => {
+  // nodi in attesa: stessa ricerca e stesso tipo della rubrica
+  const all = ctc.pending || [];
+  const pend = all.filter(c => (!type || c.type === type) && (!q || c.name.toLowerCase().includes(q) || c.public_key.startsWith(q)));
+  $('ctc-pending-box').hidden = !all.length;
+  $('ctc-pending-n').textContent = pend.length === all.length ? `(${all.length})` : `(${pend.length} su ${all.length})`;
+  const pbox = $('ctc-pending');
+  pbox.replaceChildren(...(pendAll ? pend : pend.slice(0, LIMIT)).map(c => {
     const add = el('button', { className: 'small primary', textContent: 'Aggiungi' });
     add.onclick = () => action(add, () => post('/api/contacts/pending/' + encodeURIComponent(c.public_key)), `${c.name} aggiunto`).then(loadContacts);
     return el('div', { className: 'item' }, el('span', { className: 'name', textContent: c.name }),
       el('span', { className: 'info mono', textContent: `${c.type} · ${c.public_key.slice(0, 12)}` }), el('span', { className: 'acts' }, add));
   }));
+  if (!pend.length) pbox.append(el('p', { className: 'muted', textContent: 'Nessun nodo in attesa corrisponde alla ricerca.' }));
+  if (pend.length > LIMIT) {
+    const more = el('button', { className: 'small st-more', textContent: pendAll ? 'Mostra meno' : `Mostra tutti (${pend.length})` });
+    more.onclick = () => { pendAll = !pendAll; renderContacts(); if (!pendAll) pbox.scrollIntoView({ block: 'nearest' }); };
+    pbox.append(more);
+  }
 }
 $('ctc-filter').oninput = renderContacts;
 $('ctc-type').onchange = renderContacts;
