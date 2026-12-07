@@ -169,6 +169,7 @@ class Mesh:
         self.baudrate = baudrate
         self.tcp = tcp               # (host, porta) per le radio col firmware "Companion WiFi"
         self.mc = None
+        self._autoadd = None          # impostazioni dell'aggiunta automatica lette dalla radio ({} = non supportate)
         self.lock = RadioLock()      # una richiesta radio alla volta (la chat ha la precedenza)
         self.tried = {}              # nome → (salti, percorso) provato nell'ultima richiesta di telemetria
         self.connecting = False
@@ -275,6 +276,7 @@ class Mesh:
             await asyncio.sleep(15)
 
     async def _ready(self):
+        self._autoadd = None          # nuova connessione (magari dopo un aggiornamento): si rilegge
         self.mc.auto_update_contacts = True
         await self.mc.ensure_contacts()
         # i listener vanno registrati prima di leggere i messaggi in coda nella radio
@@ -650,6 +652,7 @@ class Mesh:
             return ev
 
     async def refresh_contacts(self):
+        self._autoadd = None
         async with self.lock:
             await self.mc.commands.get_contacts()
 
@@ -677,6 +680,36 @@ class Mesh:
         await self._contact_cmd(self.mc.commands.set_manual_add_contacts(manual))
         async with self.lock:
             await self.mc.commands.send_appstart()
+
+    # Aggiunta automatica (firmware companion recenti). Come la usa il firmware per un nodo nuovo:
+    # - aggiunta manuale spenta: entrano tutti i tipi; accesa: solo i tipi segnati qui;
+    # - il limite di salti vale sempre (0 = nessuno, 1 = solo diretti, N = fino a N-1 salti);
+    # - con la rubrica piena entra solo se è segnato "sostituisci il meno recente" (mai i preferiti).
+    # Chi non entra finisce tra i nodi in attesa.
+    AUTOADD_OVERWRITE = 0x01
+    AUTOADD_TYPES = {"companion": 0x02, "ripetitore": 0x04, "room server": 0x08, "sensore": 0x10}
+
+    async def autoadd(self, refresh=False):
+        """{types, overwrite, max_hops (None se il firmware è più vecchio della 1.14), max_contacts}
+        oppure None se il firmware non ha l'aggiunta automatica configurabile."""
+        if self._autoadd is not None and not refresh:
+            return self._autoadd or None
+        async with self.lock:
+            ev = await self._safe(self.mc.commands.get_autoadd_config())
+            dev = await self._safe(self.mc.commands.send_device_query())
+        if "config" not in ev:
+            self._autoadd = {}
+            return None
+        flags = ev["config"]
+        self._autoadd = {"types": [t for t, b in self.AUTOADD_TYPES.items() if flags & b],
+                         "overwrite": bool(flags & self.AUTOADD_OVERWRITE),
+                         "max_hops": ev.get("max_hops"), "max_contacts": dev.get("max_contacts")}
+        return self._autoadd
+
+    async def set_autoadd(self, types, overwrite, max_hops=None):
+        flags = (self.AUTOADD_OVERWRITE if overwrite else 0) | sum(self.AUTOADD_TYPES[t] for t in set(types))
+        await self._contact_cmd(self.mc.commands.set_autoadd_config(flags, max_hops))
+        return await self.autoadd(refresh=True)
 
     # ---------- mappa della rete: vicini dei ripetitori
     async def request_neighbours(self, name, password=None):

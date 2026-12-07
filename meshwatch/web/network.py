@@ -15,6 +15,7 @@ from .models import (
     GatewayIn,
     FavoriteIn,
     ContactSettingsIn,
+    AutoAddIn,
     CleanupIn,
     SolarIn,
     AlertChartsIn,
@@ -207,7 +208,8 @@ def register(app, c):
                         "route": [n["name"] or n["hash"] for n in core.resolve_path(c.get("path"), contacts)]})
         si = core.mesh.self_info()
         return {"contacts": out, "pending": core.mesh.pending_contacts(),
-                "manual_add": bool(si.get("manual_add_contacts"))}
+                "manual_add": bool(si.get("manual_add_contacts")),
+                "autoadd": await core.mesh.autoadd()}
 
     @app.post("/api/contacts/refresh")
     async def contacts_refresh(u=Depends(admin)):
@@ -287,6 +289,22 @@ def register(app, c):
             raise HTTPException(400, str(e))
         audit(u, "aggiunta contatti", "manuale" if body.manual_add else "automatica")
         return {"ok": True}
+
+    @app.put("/api/contacts/autoadd")
+    async def contact_autoadd(body: AutoAddIn, u=Depends(admin)):
+        need_radio()
+        if not await core.mesh.autoadd():
+            raise HTTPException(400, "il firmware del gateway non ha queste impostazioni: aggiornalo")
+        try:
+            st = await core.mesh.set_autoadd(body.types, body.overwrite, body.max_hops)
+        except RuntimeError as e:
+            raise HTTPException(400, str(e))
+        hops = st.get("max_hops")
+        audit(u, "aggiunta automatica dei contatti",
+              "tipi: " + (", ".join(st["types"]) or "nessuno")
+              + (", rubrica piena: sostituisce il meno recente" if st["overwrite"] else "")
+              + ("" if not hops else ", solo diretti" if hops == 1 else f", fino a {hops - 1} salti"))
+        return st
 
     @app.post("/api/radio/reconnect")
     async def radio_reconnect(u=Depends(admin)):
