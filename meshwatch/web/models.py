@@ -1,4 +1,6 @@
 """Dati in ingresso delle API (validati da pydantic)."""
+from typing import Literal, Optional
+
 from pydantic import BaseModel, Field
 
 from ..tiles import MIN_MB, MAX_MB
@@ -136,6 +138,12 @@ class FavoriteIn(BaseModel):
 
 class ContactSettingsIn(BaseModel):
     manual_add: bool
+
+
+class AutoAddIn(BaseModel):
+    types: list[Literal["companion", "ripetitore", "room server", "sensore"]] = []
+    overwrite: bool = False
+    max_hops: Optional[int] = Field(None, ge=0, le=64)   # None = lascia com'è
 
 
 class CleanupIn(BaseModel):

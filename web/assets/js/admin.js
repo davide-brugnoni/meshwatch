@@ -659,7 +659,46 @@ export async function loadContacts() {
   catch (e) { if (e.message !== 'login') $('ctc-list').replaceChildren(el('p', { className: 'muted', textContent: 'Rubrica non disponibile: ' + e.message })); return; }
   $('ctc-manual').checked = ctc.manual_add;
   renderContacts();
+  renderAutoAdd();
 }
+
+// aggiunta automatica: impostazioni lette dalla radio (firmware companion recenti)
+const AA_NAMES = { companion: 'companion', ripetitore: 'ripetitori', 'room server': 'room server', sensore: 'sensori' };
+function renderAutoAdd() {
+  const a = ctc.autoadd, f = $('form-autoadd'), n = ctc.contacts.length;
+  const full = a && a.max_contacts && n >= a.max_contacts;
+  $('aa-old').hidden = !!a; f.hidden = $('aa-types-note').hidden = !a;
+  $('aa-count').textContent = a && a.max_contacts ? `In rubrica ${n} contatti su ${a.max_contacts}` + (full ? ': è piena.' : '.') : '';
+  $('aa-count').classList.toggle('warn', !!full);
+  if (!a) { $('aa-sum').textContent = 'non disponibile con questo firmware'; return; }
+  f.querySelectorAll('[name=t]').forEach(c => { c.checked = a.types.includes(c.value); });
+  $('aa-types-note').textContent = ctc.manual_add
+    ? 'Con l\'aggiunta manuale accesa entrano da soli solo i tipi segnati; gli altri restano in attesa.'
+    : 'Con l\'aggiunta manuale spenta entrano da soli tutti i tipi: la scelta qui sotto vale quando la accendi.';
+  f.overwrite.checked = a.overwrite;
+  const hopsOk = a.max_hops != null;   // il limite di salti c'è dal firmware 1.14
+  $('aa-hops-l').hidden = !hopsOk;
+  if (hopsOk) {
+    const opts = [[0, 'qualsiasi distanza'], [1, 'solo diretti (0 salti)'], ...[1, 2, 3, 4, 5, 6, 8, 10].map(h => [h + 1, `${h} salt${h === 1 ? 'o' : 'i'}`])];
+    if (!opts.some(o => o[0] === a.max_hops)) opts.push([a.max_hops, `${a.max_hops - 1} salti`]);
+    f.max_hops.replaceChildren(...opts.map(([v, t]) => el('option', { value: v, textContent: t, selected: v === a.max_hops })));
+  }
+  const sum = [];
+  if (ctc.manual_add) {
+    const off = Object.keys(AA_NAMES).filter(t => !a.types.includes(t)).map(t => AA_NAMES[t]);
+    sum.push(off.length === 4 ? 'nessun tipo da solo' : off.length ? 'esclusi ' + off.join(', ') : 'tutti i tipi');
+  } else sum.push('tutti i tipi');
+  if (hopsOk && a.max_hops) sum.push(a.max_hops === 1 ? 'solo diretti' : `entro ${a.max_hops - 1} salti`);
+  if (a.overwrite) sum.push('sostituisce i meno recenti');
+  if (full) sum.push('rubrica piena');
+  $('aa-sum').textContent = sum.join(' · ');
+}
+$('form-autoadd').onsubmit = e => {
+  e.preventDefault(); const f = e.target;
+  const body = { types: [...f.querySelectorAll('[name=t]:checked')].map(c => c.value), overwrite: f.overwrite.checked };
+  if (!$('aa-hops-l').hidden) body.max_hops = +f.max_hops.value;
+  action(f.querySelector('.primary'), () => put('/api/contacts/autoadd', body), 'Aggiunta automatica salvata sulla radio').then(r => r && loadContacts());
+};
 function renderContacts() {
   if (!ctc) return;
   const q = $('ctc-filter').value.trim().toLowerCase(), type = $('ctc-type').value;
@@ -700,6 +739,11 @@ function renderContacts() {
   const all = ctc.pending || [];
   const pend = all.filter(c => (!type || c.type === type) && (!q || c.name.toLowerCase().includes(q) || c.public_key.startsWith(q)));
   $('ctc-pending-box').hidden = !all.length;
+  // con l'aggiunta manuale spenta un nodo resta in attesa solo per la rubrica piena o il limite di salti
+  const a = ctc.autoadd, why = $('ctc-pending-why');
+  why.hidden = ctc.manual_add || !all.length;
+  why.textContent = 'L\'aggiunta manuale è spenta: questi nodi sono rimasti fuori perché la rubrica è piena'
+    + (a && a.max_hops ? ' o sono oltre il limite di salti' : '') + '. Aggiungili a mano, libera posti con la pulizia, oppure guarda in "Aggiunta automatica".';
   $('ctc-pending-n').textContent = pend.length === all.length ? `(${all.length})` : `(${pend.length} su ${all.length})`;
   const pbox = $('ctc-pending');
   pbox.replaceChildren(...(pendAll ? pend : pend.slice(0, LIMIT)).map(c => {

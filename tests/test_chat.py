@@ -98,6 +98,16 @@ class ChatMesh:
     async def set_manual_add(self, manual):
         self.manual = manual
 
+    aa = {"types": ["companion"], "overwrite": False, "max_hops": 0, "max_contacts": 350}
+
+    async def autoadd(self, refresh=False):
+        return self.aa
+
+    async def set_autoadd(self, types, overwrite, max_hops=None):
+        self.aa = {**self.aa, "types": list(types), "overwrite": overwrite,
+                   **({} if max_hops is None else {"max_hops": max_hops})}
+        return self.aa
+
     async def refresh_contacts(self):
         pass
 
@@ -339,6 +349,14 @@ def main():
     check(c.put("/api/contacts/settings", json={"manual_add": True}).json()["ok"]
           and c.get("/api/contacts").json()["manual_add"], "aggiunta manuale dei contatti")
     check(c.delete("/api/contacts/000000000000").status_code == 404, "contatto inesistente")
+    check(c.get("/api/contacts").json()["autoadd"]["max_contacts"] == 350, "aggiunta automatica letta dalla radio")
+    r = c.put("/api/contacts/autoadd", json={"types": ["companion", "ripetitore"], "overwrite": True, "max_hops": 3}).json()
+    check(r["types"] == ["companion", "ripetitore"] and r["overwrite"] and r["max_hops"] == 3, "aggiunta automatica salvata")
+    check(c.put("/api/contacts/autoadd", json={"types": ["boh"]}).status_code == 422
+          and c.put("/api/contacts/autoadd", json={"max_hops": 99}).status_code == 422, "aggiunta automatica: valori non validi")
+    mesh.aa = None
+    check(c.put("/api/contacts/autoadd", json={"types": []}).status_code == 400, "aggiunta automatica: firmware vecchio")
+    mesh.aa = ChatMesh.aa
 
     # ---------- preferiti del gateway da Telegram
     from types import SimpleNamespace

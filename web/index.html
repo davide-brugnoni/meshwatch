@@ -369,8 +369,23 @@
       <button id="ctc-nb">Aggiorna mappa della rete</button>
     </div>
     <label class="switch"><input type="checkbox" id="ctc-manual"> <span>Aggiunta manuale dei nuovi nodi <small>i nodi sentiti restano in attesa finché non li aggiungi</small></span></label>
+    <details class="adm-fold" id="aa-fold"><summary>Aggiunta automatica <small id="aa-sum"></small></summary>
+    <p class="note" id="aa-old" hidden>Il firmware del gateway non ha queste impostazioni: aggiorna il firmware companion.</p>
+    <p class="note" id="aa-types-note"></p>
+    <form class="edit" id="form-autoadd">
+      <label class="switch"><input type="checkbox" name="t" value="companion"> Companion</label>
+      <label class="switch"><input type="checkbox" name="t" value="ripetitore"> Ripetitori</label>
+      <label class="switch"><input type="checkbox" name="t" value="room server"> Room server</label>
+      <label class="switch"><input type="checkbox" name="t" value="sensore"> Sensori</label>
+      <label class="switch"><input type="checkbox" name="overwrite"> <span>Con la rubrica piena sostituisci il contatto meno recente <small>mai i preferiti; senza, i nodi nuovi restano in attesa</small></span></label>
+      <label id="aa-hops-l">Aggiungi solo i nodi entro <select name="max_hops"></select></label>
+      <div class="formacts"><button class="primary">Salva sulla radio</button></div>
+    </form>
+    <p class="note" id="aa-count"></p>
+    </details>
     <div id="ctc-pending-box" hidden>
       <h2 style="margin-top:14px">In attesa di essere aggiunti <span class="h-sum" id="ctc-pending-n"></span></h2>
+      <p class="note" id="ctc-pending-why" hidden></p>
       <div class="list" id="ctc-pending"></div>
     </div>
     <div class="list" id="ctc-list" style="margin-top:8px"><p class="muted">Caricamento…</p></div>
@@ -385,7 +400,8 @@
     </details>
     <details class="help"><summary>Come funziona</summary><p>Preferito: per i dispositivi da seguire, il gateway deve essere tra i preferiti <em>del dispositivo</em>; qui imposti i preferiti del gateway (con ☆/★ Preferito su ogni contatto; "★ solo preferiti" li mostra tutti insieme; da Telegram con /preferiti).
       "Azzera percorso" fa ripartire la ricerca del percorso (utile se un nodo non risponde più dopo che è cambiato un ripetitore). La rubrica della radio gateway ha un limite di contatti: rimuovi quelli che non servono.</p>
-      <p>Pulizia: toglie i contatti che non si sentono da più dei giorni scelti. Non tocca mai i <b>preferiti</b>, i contatti usati dai dispositivi seguiti e dai ripetitori configurati, né quelli di cui non si sa quando sono stati sentiti. "Ultima volta" è la più recente tra l'advert ricevuto dal gateway e l'ora scritta nell'advert. Un contatto tolto rientra da solo al suo prossimo advert (con l'aggiunta manuale attiva, finisce tra quelli in attesa).</p></details>
+      <p>Pulizia: toglie i contatti che non si sentono da più dei giorni scelti. Non tocca mai i <b>preferiti</b>, i contatti usati dai dispositivi seguiti e dai ripetitori configurati, né quelli di cui non si sa quando sono stati sentiti. "Ultima volta" è la più recente tra l'advert ricevuto dal gateway e l'ora scritta nell'advert. Un contatto tolto rientra da solo al suo prossimo advert (con l'aggiunta manuale attiva, finisce tra quelli in attesa).</p>
+      <p>Aggiunta automatica: un nodo nuovo entra in rubrica da solo se il suo tipo è ammesso (con l'aggiunta manuale spenta lo sono tutti), se è entro il limite di salti e se c'è posto (o se è attiva la sostituzione del meno recente). Altrimenti finisce tra quelli in attesa, finché non lo aggiungi. Le impostazioni stanno nella radio, non in MeshWatch: valgono anche con l'app MeshCore.</p></details>
   </section>
   </div>
 

@@ -87,6 +87,7 @@ POLICY = {
     ("DELETE", "/api/contacts/{key}"): "admin",
     ("POST", "/api/contacts/pending/{key}"): "admin",
     ("PUT", "/api/contacts/settings"): "admin",
+    ("PUT", "/api/contacts/autoadd"): "admin",
     ("POST", "/api/radio/reconnect"): "admin",
     ("POST", "/api/gateway/reboot"): "admin",
     ("GET", "/api/system"): "admin",

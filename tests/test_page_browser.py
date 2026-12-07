@@ -221,6 +221,15 @@ def main():
         a.click("#adm-nav [data-sec=rete]")
         a.wait_for_selector("#ctc-list .item")
         check("via Rip-Monte → Rip-Valle" in a.inner_text("#ctc-list"), "gestione: rubrica con percorso")
+        a.fill("#ctc-filter", "zzz")
+        check("Nessun nodo in attesa corrisponde" in a.inner_text("#ctc-pending") and "(0 su 1)" in a.inner_text("#ctc-pending-n"),
+              "gestione: la ricerca filtra i nodi in attesa")
+        a.fill("#ctc-filter", "nuo")
+        check("Nuovo" in a.inner_text("#ctc-pending") and a.is_visible("#ctc-pending-why"), "gestione: nodo in attesa trovato, col perché")
+        a.fill("#ctc-filter", "")
+        a.click("#aa-fold summary")
+        check("tutti i tipi" in a.inner_text("#aa-sum") and a.locator("#form-autoadd [name=t]:checked").count() == 1
+              and "su 350" in a.inner_text("#aa-count"), "gestione: aggiunta automatica")
         a.wait_for_selector("#gw-chart .metric-tabs")
         check("tx flood/dir." in a.inner_text("#gw-info").lower() and "Duplicati" not in a.inner_text("#gw-chart"),
               "gestione: statistiche complete del gateway")
